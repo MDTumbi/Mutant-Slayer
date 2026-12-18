@@ -1,0 +1,30 @@
+{
+  "name": "mutant-slayer",
+  "version": "1.0.0",
+  "description": "Deterministic AST mutation testing and autonomous test-hardening agent for Omega",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "keywords": [
+    "mutation-testing",
+    "future-agi",
+    "omega",
+    "sonar",
+    "wemakedevs"
+  ],
+  "author": "Mutant Slayer Contributors",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@future-agi/omega": "^1.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
