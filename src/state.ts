@@ -7,7 +7,9 @@ import { writeFileSync, readFileSync, existsSync, mkdirSync, renameSync, rmSync 
 import { resolve, dirname } from 'path';
 import { randomBytes } from 'crypto';
 
-export type MutantStatus = 'pending' | 'killed' | 'survived' | 'slayed' | 'skipped';
+import type { MutantStatus } from './mutator.js';
+
+export type { MutantStatus };
 
 export interface MutantState {
   id: string;
@@ -137,7 +139,10 @@ export function writeCheckpoint(rootDir: string, data: CheckpointData): void {
 
   for (const mutant of Object.values(data.mutants)) {
     stats.total++;
-    stats[mutant.status]++;
+    const st = mutant.status;
+    if (st in stats && st !== 'error') {
+      stats[st as keyof typeof stats]++;
+    }
   }
   data.stats = stats;
 

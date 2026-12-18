@@ -16,6 +16,8 @@ export type MutantKind =
   | 'arithmetic_plus_minus'
   | 'logical_and_or';
 
+export type MutantStatus = 'pending' | 'killed' | 'survived' | 'slayed' | 'skipped' | 'error';
+
 export interface Mutant {
   id: string;
   file: string;

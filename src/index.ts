@@ -3,4 +3,5 @@
  */
 
 export * from './mutator.js';
+export { type MutantStatus } from './mutator.js';
 export * from './state.js';

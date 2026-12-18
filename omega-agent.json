@@ -1,0 +1,9 @@
+{
+  "id": "mutant-slayer",
+  "name": "Mutant Slayer",
+  "version": "1.0.0",
+  "description": "Deterministic AST mutation testing and autonomous test-hardening agent for Night Shift Hackathon",
+  "model": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+  "tools": "all",
+  "instructions": "Execute the Mutant Slayer pipeline: 1. Scout target codebase for AST mutants. 2. Run runner safely testing each mutant with temporary file write and try/finally restoration. 3. Invoke slayer on survived mutants to generate targeted tests. 4. Generate morning reports in markdown and HTML."
+}
