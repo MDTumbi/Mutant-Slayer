@@ -125,48 +125,18 @@ async function verifyTestsPassOnOriginal(targetDir: string, testFile: string): P
  */
 function generateSlayPrompt(mutant: Mutant, targetDir: string, testFile: string): string {
   const filePath = resolve(targetDir, mutant.file);
+  const testFilePath = resolve(targetDir, testFile);
   const originalContent = readFileSync(filePath, 'utf-8');
   const mutatedContent = applyMutant(originalContent, mutant);
 
-  return `
-You are a mutation testing expert. A mutant has SURVIVED (tests pass even with the mutation).
-Your task: Add a targeted unit test to ${testFile} that FAILS when the mutant is applied,
-proving the test catches this specific bug.
-
-MUTANT DETAILS:
-- ID: ${mutant.id}
-- File: ${mutant.file}
-- Kind: ${mutant.kind}
-- Original: \`${mutant.original}\`
-- Mutated: \`${mutant.mutated}\`
-- Location: line ${mutant.line}, column ${mutant.column}
-
-ORIGINAL CODE (around mutation):
-\`\`\`typescript
-${originalContent.split('\n').slice(Math.max(0, mutant.line - 5), mutant.line + 5).join('\n')}
-\`\`\`
-
-MUTATED CODE (what the bug looks like):
-\`\`\`typescript
-${mutatedContent.split('\n').slice(Math.max(0, mutant.line - 5), mutant.line + 5).join('\n')}
-\`\`\`
-
-CURRENT TEST FILE (${testFile}):
-\`\`\`typescript
-${existsSync(resolve(targetDir, testFile)) ? readFileSync(resolve(targetDir, testFile), 'utf-8') : '// File does not exist yet'}
-\`\`\`
-
-REQUIREMENTS:
-1. Add ONE new test case (or modify existing) that:
-   - PASSES on the original code
-   - FAILS on the mutated code (i.e., kills the mutant)
-2. The test should be minimal and focused on the exact boundary/condition mutated
-3. Use Vitest syntax (describe, it, expect)
-4. Do not change any existing tests
-5. Return ONLY the new/updated test file content, nothing else
-
-Return the complete updated test file content.
-`.trim();
+  return [
+    `A mutant SURVIVED in ${filePath} (tests pass even with the bug).`,
+    `Edit ${testFilePath} to add ONE targeted Vitest \`it(...)\` test case that PASSES on the original code and FAILS on the mutated code.`,
+    `Mutant ID: ${mutant.id} (${mutant.kind}) at line ${mutant.line}: \`${mutant.original}\` -> \`${mutant.mutated}\`.`,
+    `Original snippet:\n${originalContent.split('\n').slice(Math.max(0, mutant.line - 4), mutant.line + 4).join('\n')}`,
+    `Mutated snippet:\n${mutatedContent.split('\n').slice(Math.max(0, mutant.line - 4), mutant.line + 4).join('\n')}`,
+    `Read ${testFilePath}, append ONE focused test case, and run \`npx vitest run ${testFilePath}\` to verify it passes on original code.`,
+  ].join('\n\n');
 }
 
 /**

@@ -150,9 +150,13 @@ describe('Discounts', () => {
       expect(applyDiscountCode(50, code)).toBe(45);
     });
 
-    it('returns subtotal if code is expired', () => {
-      const pastDate = new Date(Date.now() - 10000);
-      const code: DiscountCode = { code: 'EXPIRED', type: 'percentage', value: 10, expiresAt: pastDate };
+    it('does not apply discount if expired', () => {
+      const code: DiscountCode = {
+        code: 'EXPIRED',
+        type: 'percentage',
+        value: 10,
+        expiresAt: new Date(Date.now() - 1000),
+      };
       expect(applyDiscountCode(100, code)).toBe(100);
     });
 

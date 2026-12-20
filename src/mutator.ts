@@ -308,12 +308,14 @@ export function scanForMutants(
 export function applyMutant(source: string, mutant: Mutant): string {
   const lines = source.split('\n');
   const startLine = (mutant.line ?? 1) - 1;
-  const endLine = (mutant.endLine ?? 1) - 1;
+  const endLine = (mutant.endLine ?? mutant.line ?? 1) - 1;
 
   if (startLine === endLine) {
     const line = lines[startLine] ?? '';
-    const before = line.slice(0, (mutant.column ?? 1) - 1);
-    const after = line.slice((mutant.endColumn ?? line.length) - 1);
+    const startCol = (mutant.column ?? 1) - 1;
+    const endCol = mutant.endColumn !== undefined ? mutant.endColumn - 1 : startCol + mutant.original.length;
+    const before = line.slice(0, startCol);
+    const after = line.slice(endCol);
     lines[startLine] = before + mutant.mutated + after;
   } else {
     // Multi-line mutation (rare for our token-level mutations)
