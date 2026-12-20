@@ -150,6 +150,12 @@ describe('Discounts', () => {
       expect(applyDiscountCode(50, code)).toBe(45);
     });
 
+    it('returns subtotal if code is expired', () => {
+      const pastDate = new Date(Date.now() - 10000);
+      const code: DiscountCode = { code: 'EXPIRED', type: 'percentage', value: 10, expiresAt: pastDate };
+      expect(applyDiscountCode(100, code)).toBe(100);
+    });
+
     // BLIND SPOTS:
     // - No test for expired code (expiresAt === now, expiresAt in past)
     // - No test for maxUses boundary (usedCount === maxUses)

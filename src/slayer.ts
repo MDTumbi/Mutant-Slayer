@@ -17,33 +17,58 @@ export interface SlayResult {
 }
 
 /**
- * Runs Tirion headlessly with a prompt to generate a test.
+ * Runs Tirion headlessly with a prompt to generate a test, with free-tier provider fallbacks.
  */
-async function runTirion(prompt: string, cwd: string, timeoutMs: number = 120000): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolvePromise) => {
-    const tirionBin = process.env['TIRION_BIN'] ?? 'C:\\Users\\moham\\AppData\\Local\\Programs\\tirion\\tirion.exe';
-    const tirionHome = process.env['TIRION_HOME'] ?? resolve(process.cwd(), '.tirion-home/data');
-    const proc = spawn(tirionBin, ['--prompt', prompt, '--permission-mode', 'auto-approve-ask', '--timeout', String(timeoutMs / 1000)], {
-      cwd: process.cwd(),
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, NO_COLOR: '1', TIRION_HOME: tirionHome },
-      timeout: timeoutMs,
+async function runTirion(prompt: string, _cwd: string, timeoutMs: number = 120000): Promise<{ code: number; stdout: string; stderr: string }> {
+  const tirionBin = process.env['TIRION_BIN'] ?? 'C:\\Users\\moham\\AppData\\Local\\Programs\\tirion\\tirion.exe';
+  const tirionHome = process.env['TIRION_HOME'] ?? resolve(process.cwd(), '.tirion-home/data');
+  const routes: Array<{ profile: string; model: string }> = [
+    { profile: 'google', model: 'gemini-3.5-flash-lite' },
+    { profile: 'openrouter', model: 'z-ai/glm-5.3:free' },
+    { profile: 'openrouter', model: 'google/gemma-4-31b-it:free' },
+  ];
+
+  let lastResult = { code: 1, stdout: '', stderr: '' };
+
+  for (const route of routes) {
+    lastResult = await new Promise<{ code: number; stdout: string; stderr: string }>((resolvePromise) => {
+      const args = [
+        '--cd', process.cwd(),
+        '--build-provider-profile', route.profile,
+        '--build-base-model', route.model,
+        '--prompt', prompt,
+        '--prompt-permission-mode', 'auto-approve-ask',
+        '--ephemeral',
+        '--timeout', String(Math.round(timeoutMs / 1000)),
+      ];
+      const proc = spawn(tirionBin, args, {
+        cwd: process.cwd(),
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, NO_COLOR: '1', TIRION_HOME: tirionHome },
+        timeout: timeoutMs,
+      });
+
+      let stdout = '';
+      let stderr = '';
+
+      proc.stdout?.on('data', (data) => { stdout += data.toString(); });
+      proc.stderr?.on('data', (data) => { stderr += data.toString(); });
+
+      proc.on('close', (code) => {
+        resolvePromise({ code: code ?? 1, stdout, stderr });
+      });
+
+      proc.on('error', (err) => {
+        resolvePromise({ code: 1, stdout, stderr: stderr + err.message });
+      });
     });
 
-    let stdout = '';
-    let stderr = '';
+    if (lastResult.code === 0) {
+      return lastResult;
+    }
+  }
 
-    proc.stdout?.on('data', (data) => { stdout += data.toString(); });
-    proc.stderr?.on('data', (data) => { stderr += data.toString(); });
-
-    proc.on('close', (code) => {
-      resolvePromise({ code: code ?? 1, stdout, stderr });
-    });
-
-    proc.on('error', (err) => {
-      resolvePromise({ code: 1, stdout, stderr: stderr + err.message });
-    });
-  });
+  return lastResult;
 }
 
 /**
