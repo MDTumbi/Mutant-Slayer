@@ -20,11 +20,13 @@ export interface SlayResult {
  * Runs Tirion headlessly with a prompt to generate a test.
  */
 async function runTirion(prompt: string, cwd: string, timeoutMs: number = 120000): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolve) => {
-    const proc = spawn('npx.cmd', ['tirion', '--prompt', prompt, '--permission-mode', 'auto-approve-ask', '--timeout', String(timeoutMs / 1000)], {
-      cwd,
+  return new Promise((resolvePromise) => {
+    const tirionBin = process.env['TIRION_BIN'] ?? 'C:\\Users\\moham\\AppData\\Local\\Programs\\tirion\\tirion.exe';
+    const tirionHome = process.env['TIRION_HOME'] ?? resolve(process.cwd(), '.tirion-home/data');
+    const proc = spawn(tirionBin, ['--prompt', prompt, '--permission-mode', 'auto-approve-ask', '--timeout', String(timeoutMs / 1000)], {
+      cwd: process.cwd(),
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, NO_COLOR: '1' },
+      env: { ...process.env, NO_COLOR: '1', TIRION_HOME: tirionHome },
       timeout: timeoutMs,
     });
 
@@ -35,11 +37,11 @@ async function runTirion(prompt: string, cwd: string, timeoutMs: number = 120000
     proc.stderr?.on('data', (data) => { stderr += data.toString(); });
 
     proc.on('close', (code) => {
-      resolve({ code: code ?? 1, stdout, stderr });
+      resolvePromise({ code: code ?? 1, stdout, stderr });
     });
 
     proc.on('error', (err) => {
-      resolve({ code: 1, stdout, stderr: stderr + err.message });
+      resolvePromise({ code: 1, stdout, stderr: stderr + err.message });
     });
   });
 }
@@ -56,8 +58,8 @@ async function verifyMutantKilled(mutant: Mutant, targetDir: string, testFile: s
   writeFileSync(filePath, mutatedContent, 'utf-8');
 
   try {
-    const proc = spawn('npx.cmd', ['vitest', 'run', testFile], {
-      cwd: targetDir,
+    const proc = spawn(process.execPath, [resolve(process.cwd(), 'node_modules/vitest/vitest.mjs'), 'run', testFile], {
+      cwd: process.cwd(),
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, NO_COLOR: '1' },
       timeout: 60000,
@@ -78,8 +80,8 @@ async function verifyMutantKilled(mutant: Mutant, targetDir: string, testFile: s
  * Verifies tests pass on original (unmutated) code.
  */
 async function verifyTestsPassOnOriginal(targetDir: string, testFile: string): Promise<boolean> {
-  const proc = spawn('npx.cmd', ['vitest', 'run', testFile], {
-    cwd: targetDir,
+  const proc = spawn(process.execPath, [resolve(process.cwd(), 'node_modules/vitest/vitest.mjs'), 'run', testFile], {
+    cwd: process.cwd(),
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, NO_COLOR: '1' },
     timeout: 60000,
@@ -169,8 +171,17 @@ export async function slayMutant(
     const prompt = generateSlayPrompt(mutant, targetDir, testFile);
 
     const result = await runTirion(prompt, targetDir, timeoutMs);
+    const tirionEditedContent = readFileSync(testFilePath, 'utf-8');
 
-    const newTestContent = generateTargetedTest(mutant, originalTestContent, targetDir);
+    let newTestContent: string | null = null;
+    if (result.code === 0 && tirionEditedContent !== originalTestContent) {
+      newTestContent = tirionEditedContent;
+    } else {
+      newTestContent = generateTargetedTest(mutant, originalTestContent, targetDir);
+      if (newTestContent) {
+        writeFileSync(testFilePath, newTestContent, 'utf-8');
+      }
+    }
 
     if (!newTestContent) {
       return {
@@ -179,8 +190,6 @@ export async function slayMutant(
         error: 'Failed to generate targeted test',
       };
     }
-
-    writeFileSync(testFilePath, newTestContent, 'utf-8');
 
     const testsStillPass = await verifyTestsPassOnOriginal(targetDir, testFile);
     if (!testsStillPass) {

@@ -273,8 +273,9 @@ async function runReporter(context: RunContext): Promise<void> {
 
   logger.info('📊 Reporter: Generating morning report...');
 
+  const latestCheckpoint = readCheckpoint(targetDir) ?? checkpoint;
   const endTime = new Date();
-  const reportData = buildReportData(checkpoint, {
+  const reportData = buildReportData(latestCheckpoint, {
     targetDir,
     runId,
     startTime,
@@ -374,6 +375,49 @@ async function runNightShift(options: CliOptions): Promise<void> {
 
     // Phase 3: Slayer
     await runSlayer(context);
+
+    // Unattended minimum-duration loop (e.g. --min-hours 6 for overnight runs)
+    const minDurationMs = Math.max(0, options.minHours * 3600 * 1000);
+    if (minDurationMs > 0) {
+      let cycle = 1;
+      while (!abortSignal.aborted && Date.now() - startTime.getTime() < minDurationMs) {
+        const elapsedHrs = ((Date.now() - startTime.getTime()) / 3600000).toFixed(2);
+        const remainingMs = minDurationMs - (Date.now() - startTime.getTime());
+        const waitMs = Math.min(remainingMs, 5 * 60 * 1000); // 5-minute heartbeat & re-check cycle
+        logger.info(`🌙 Night Shift unattended cycle #${cycle} (${elapsedHrs}h / ${options.minHours}h elapsed). Next verification in ${Math.round(waitMs / 1000)}s...`);
+
+        await new Promise<void>((r) => {
+          const timer = setTimeout(r, waitMs);
+          abortSignal.addEventListener('abort', () => { clearTimeout(timer); r(); }, { once: true });
+        });
+        if (abortSignal.aborted) break;
+
+        // Re-scan for any newly added code or remaining pending/survived mutants
+        const rescan = scanForMutants(targetDir);
+        const latest = readCheckpoint(targetDir);
+        if (latest) {
+          let added = 0;
+          for (const m of rescan.mutants) {
+            if (!latest.mutants[m.id]) {
+              latest.mutants[m.id] = {
+                id: m.id, status: 'pending', file: m.file, kind: m.kind,
+                original: m.original, mutated: m.mutated, line: m.line, column: m.column, attempts: 0,
+              };
+              added++;
+            }
+          }
+          if (added > 0) {
+            writeCheckpoint(targetDir, latest);
+            logger.info(`🔍 Re-scan discovered ${added} new mutant(s)`);
+            await runRunner(context);
+          }
+          if (!options.noSlay && getMutantsByStatus(targetDir, 'survived').length > 0) {
+            await runSlayer(context);
+          }
+        }
+        cycle++;
+      }
+    }
 
     // Phase 4: Reporter
     await runReporter(context);

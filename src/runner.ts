@@ -6,7 +6,7 @@
 import { spawn, SpawnOptions } from 'child_process';
 import { readFileSync, writeFileSync, existsSync } from 'fs';
 import { resolve } from 'path';
-import { Mutant, MutantStatus } from './mutator.js';
+import { Mutant, MutantStatus, applyMutant } from './mutator.js';
 import { MutantState } from './state.js';
 
 export interface RunResult {
@@ -20,26 +20,27 @@ export interface RunResult {
  * Runs vitest and returns stdout/stderr and exit code.
  */
 function runVitest(cwd: string, timeoutMs: number = 60000): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolve) => {
-    const proc = spawn('npx.cmd', ['vitest', 'run'], {
-      cwd,
-      stdio: ['ignore', 'pipe', 'pipe'],
+  return new Promise((res) => {
+    const vitestPath = resolve('node_modules/vitest/vitest.mjs');
+    const proc = spawn(process.execPath, [vitestPath, 'run'], {
+      cwd: process.cwd(),
+      stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, NO_COLOR: '1' },
       timeout: timeoutMs,
-    });
+    }) as import('child_process').ChildProcessWithoutNullStreams;
 
     let stdout = '';
     let stderr = '';
 
-    proc.stdout?.on('data', (data) => { stdout += data.toString(); });
-    proc.stderr?.on('data', (data) => { stderr += data.toString(); });
+    proc.stdout.on('data', (data: Buffer) => { stdout += data.toString(); });
+    proc.stderr.on('data', (data: Buffer) => { stderr += data.toString(); });
 
-    proc.on('close', (code) => {
-      resolve({ code: code ?? 1, stdout, stderr });
+    proc.on('close', (code: number | null) => {
+      res({ code: code ?? 1, stdout, stderr });
     });
 
-    proc.on('error', (err) => {
-      resolve({ code: 1, stdout, stderr: stderr + err.message });
+    proc.on('error', (err: Error) => {
+      res({ code: 1, stdout, stderr: stderr + err.message });
     });
   });
 }
@@ -95,7 +96,7 @@ export async function runMutant(
   }
 
   // Apply mutation
-  const mutatedContent = originalContent.replace(mutant.original, mutant.mutated);
+  const mutatedContent = applyMutant(originalContent, mutant);
 
   try {
     // Write mutated version

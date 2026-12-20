@@ -222,12 +222,19 @@ function scanFile(filePath: string, kinds: MutantKind[]): Mutant[] {
   const visitors = createMutationVisitors(sourceFile, source, filePath);
   const mutants: Mutant[] = [];
 
-  function visit(node: ts.Node): ts.Node {
+  function visit(node: ts.Node): void {
     for (const kind of kinds) {
       const visitor = visitors[kind];
       mutants.push(...visitor(node));
     }
-    return ts.visitEachChild(node, visit, undefined);
+    if (ts.isBinaryExpression(node)) {
+      const opToken = node.operatorToken;
+      for (const kind of kinds) {
+        const visitor = visitors[kind];
+        mutants.push(...visitor(opToken));
+      }
+    }
+    ts.forEachChild(node, visit);
   }
 
   visit(sourceFile);
@@ -247,7 +254,12 @@ function findTypeScriptFiles(dir: string): string[] {
         if (!entry.name.startsWith('.') && entry.name !== 'node_modules' && entry.name !== 'dist') {
           walk(fullPath);
         }
-      } else if (extname(entry.name) === '.ts' && !entry.name.endsWith('.d.ts')) {
+      } else if (
+        extname(entry.name) === '.ts' &&
+        !entry.name.endsWith('.d.ts') &&
+        !entry.name.endsWith('.test.ts') &&
+        !entry.name.endsWith('.spec.ts')
+      ) {
         files.push(fullPath);
       }
     }
