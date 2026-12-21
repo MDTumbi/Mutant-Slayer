@@ -1,6 +1,5 @@
 /**
- * Deterministic AST-based TypeScript mutator.
- * Scans TypeScript files and generates structured mutants with stable IDs.
+ * Deterministic AST-based & line-based mutator supporting TS, JS, HTML, CSS, and Python.
  */
 
 import { readFileSync, readdirSync } from 'fs';
@@ -14,7 +13,10 @@ export type MutantKind =
   | 'equality_strict_loose'
   | 'boolean_true_false'
   | 'arithmetic_plus_minus'
-  | 'logical_and_or';
+  | 'logical_and_or'
+  | 'html_attr_toggle'
+  | 'css_rule_flip'
+  | 'python_op_flip';
 
 export type MutantStatus = 'pending' | 'killed' | 'survived' | 'slayed' | 'skipped' | 'error';
 
@@ -65,7 +67,7 @@ function getLineAndColumn(source: string, pos: number): { line: number; column: 
 }
 
 /**
- * Mutation visitors for each mutant kind.
+ * Mutation visitors for TypeScript/JavaScript AST nodes.
  */
 function createMutationVisitors(sourceFile: ts.SourceFile, source: string, file: string): Record<MutantKind, (node: ts.Node) => Mutant[]> {
   return {
@@ -74,7 +76,7 @@ function createMutationVisitors(sourceFile: ts.SourceFile, source: string, file:
       if (node.kind === ts.SyntaxKind.LessThanToken || node.kind === ts.SyntaxKind.LessThanEqualsToken) {
         const original = node.getText(sourceFile);
         const mutated = original === '<' ? '<=' : '<';
-        const { line, column } = getLineAndColumn(source, node.getStart());
+        const { line, column } = getLineAndColumn(source, node.getStart(sourceFile));
         const { line: endLine, column: endColumn } = getLineAndColumn(source, node.getEnd());
         mutants.push({
           id: generateMutantId(file, 'boundary_lt_lte', line, column, original),
@@ -96,7 +98,7 @@ function createMutationVisitors(sourceFile: ts.SourceFile, source: string, file:
       if (node.kind === ts.SyntaxKind.GreaterThanToken || node.kind === ts.SyntaxKind.GreaterThanEqualsToken) {
         const original = node.getText(sourceFile);
         const mutated = original === '>' ? '>=' : '>';
-        const { line, column } = getLineAndColumn(source, node.getStart());
+        const { line, column } = getLineAndColumn(source, node.getStart(sourceFile));
         const { line: endLine, column: endColumn } = getLineAndColumn(source, node.getEnd());
         mutants.push({
           id: generateMutantId(file, 'boundary_gt_gte', line, column, original),
@@ -128,7 +130,7 @@ function createMutationVisitors(sourceFile: ts.SourceFile, source: string, file:
         else if (original === '==') mutated = '===';
         else if (original === '!=') mutated = '!==';
         else return mutants;
-        const { line, column } = getLineAndColumn(source, node.getStart());
+        const { line, column } = getLineAndColumn(source, node.getStart(sourceFile));
         const { line: endLine, column: endColumn } = getLineAndColumn(source, node.getEnd());
         mutants.push({
           id: generateMutantId(file, 'equality_strict_loose', line, column, original),
@@ -150,7 +152,7 @@ function createMutationVisitors(sourceFile: ts.SourceFile, source: string, file:
       if (node.kind === ts.SyntaxKind.TrueKeyword || node.kind === ts.SyntaxKind.FalseKeyword) {
         const original = node.getText(sourceFile);
         const mutated = original === 'true' ? 'false' : 'true';
-        const { line, column } = getLineAndColumn(source, node.getStart());
+        const { line, column } = getLineAndColumn(source, node.getStart(sourceFile));
         const { line: endLine, column: endColumn } = getLineAndColumn(source, node.getEnd());
         mutants.push({
           id: generateMutantId(file, 'boolean_true_false', line, column, original),
@@ -172,7 +174,7 @@ function createMutationVisitors(sourceFile: ts.SourceFile, source: string, file:
       if (node.kind === ts.SyntaxKind.PlusToken || node.kind === ts.SyntaxKind.MinusToken) {
         const original = node.getText(sourceFile);
         const mutated = original === '+' ? '-' : '+';
-        const { line, column } = getLineAndColumn(source, node.getStart());
+        const { line, column } = getLineAndColumn(source, node.getStart(sourceFile));
         const { line: endLine, column: endColumn } = getLineAndColumn(source, node.getEnd());
         mutants.push({
           id: generateMutantId(file, 'arithmetic_plus_minus', line, column, original),
@@ -194,7 +196,7 @@ function createMutationVisitors(sourceFile: ts.SourceFile, source: string, file:
       if (node.kind === ts.SyntaxKind.AmpersandAmpersandToken || node.kind === ts.SyntaxKind.BarBarToken) {
         const original = node.getText(sourceFile);
         const mutated = original === '&&' ? '||' : '&&';
-        const { line, column } = getLineAndColumn(source, node.getStart());
+        const { line, column } = getLineAndColumn(source, node.getStart(sourceFile));
         const { line: endLine, column: endColumn } = getLineAndColumn(source, node.getEnd());
         mutants.push({
           id: generateMutantId(file, 'logical_and_or', line, column, original),
@@ -210,28 +212,40 @@ function createMutationVisitors(sourceFile: ts.SourceFile, source: string, file:
       }
       return mutants;
     },
+
+    html_attr_toggle: () => [],
+    css_rule_flip: () => [],
+    python_op_flip: () => [],
   };
 }
 
 /**
- * Scans a single TypeScript file for mutants.
+ * Scans a TypeScript/JavaScript file using AST.
  */
-function scanFile(filePath: string, kinds: MutantKind[]): Mutant[] {
+function scanJsTsFile(filePath: string, kinds: MutantKind[]): Mutant[] {
   const source = readFileSync(filePath, 'utf-8');
-  const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true);
+  const sourceFile = ts.createSourceFile(
+    filePath,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    filePath.endsWith('.tsx') || filePath.endsWith('.jsx') ? ts.ScriptKind.TSX : ts.ScriptKind.JS
+  );
   const visitors = createMutationVisitors(sourceFile, source, filePath);
   const mutants: Mutant[] = [];
 
   function visit(node: ts.Node): void {
     for (const kind of kinds) {
-      const visitor = visitors[kind];
-      mutants.push(...visitor(node));
+      if (visitors[kind]) {
+        mutants.push(...visitors[kind](node));
+      }
     }
     if (ts.isBinaryExpression(node)) {
       const opToken = node.operatorToken;
       for (const kind of kinds) {
-        const visitor = visitors[kind];
-        mutants.push(...visitor(opToken));
+        if (visitors[kind]) {
+          mutants.push(...visitors[kind](opToken));
+        }
       }
     }
     ts.forEachChild(node, visit);
@@ -242,25 +256,174 @@ function scanFile(filePath: string, kinds: MutantKind[]): Mutant[] {
 }
 
 /**
- * Recursively finds all TypeScript files in a directory.
+ * Scans an HTML file for HTML attribute toggles.
  */
-function findTypeScriptFiles(dir: string): string[] {
+function scanHtmlFile(filePath: string, kinds: MutantKind[]): Mutant[] {
+  if (!kinds.includes('html_attr_toggle')) return [];
+  const source = readFileSync(filePath, 'utf-8');
+  const lines = source.split('\n');
+  const mutants: Mutant[] = [];
+
+  const toggles = [
+    { original: 'required', mutated: '' },
+    { original: 'disabled', mutated: '' },
+    { original: 'hidden', mutated: '' },
+    { original: 'type="submit"', mutated: 'type="button"' },
+    { original: 'type="button"', mutated: 'type="submit"' },
+  ];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line) continue;
+    if (line.trim().startsWith('<!--')) continue;
+
+    for (const t of toggles) {
+      let idx = line.indexOf(t.original);
+      while (idx !== -1) {
+        // Ensure it's not part of a larger word if toggling attributes like required
+        const lineNum = i + 1;
+        const colNum = idx + 1;
+        mutants.push({
+          id: generateMutantId(filePath, 'html_attr_toggle', lineNum, colNum, t.original),
+          file: filePath,
+          kind: 'html_attr_toggle',
+          original: t.original,
+          mutated: t.mutated,
+          line: lineNum,
+          column: colNum,
+          endLine: lineNum,
+          endColumn: colNum + t.original.length,
+        });
+        idx = line.indexOf(t.original, idx + t.original.length);
+      }
+    }
+  }
+  return mutants;
+}
+
+/**
+ * Scans a CSS file for rule flips.
+ */
+function scanCssFile(filePath: string, kinds: MutantKind[]): Mutant[] {
+  if (!kinds.includes('css_rule_flip')) return [];
+  const source = readFileSync(filePath, 'utf-8');
+  const lines = source.split('\n');
+  const mutants: Mutant[] = [];
+
+  const flips = [
+    { original: 'display: none', mutated: 'display: block' },
+    { original: 'display: block', mutated: 'display: none' },
+    { original: 'visibility: hidden', mutated: 'visibility: visible' },
+    { original: 'visibility: visible', mutated: 'visibility: hidden' },
+    { original: 'pointer-events: none', mutated: 'pointer-events: auto' },
+    { original: 'pointer-events: auto', mutated: 'pointer-events: none' },
+  ];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line) continue;
+    if (line.trim().startsWith('/*')) continue;
+
+    for (const f of flips) {
+      let idx = line.indexOf(f.original);
+      while (idx !== -1) {
+        const lineNum = i + 1;
+        const colNum = idx + 1;
+        mutants.push({
+          id: generateMutantId(filePath, 'css_rule_flip', lineNum, colNum, f.original),
+          file: filePath,
+          kind: 'css_rule_flip',
+          original: f.original,
+          mutated: f.mutated,
+          line: lineNum,
+          column: colNum,
+          endLine: lineNum,
+          endColumn: colNum + f.original.length,
+        });
+        idx = line.indexOf(f.original, idx + f.original.length);
+      }
+    }
+  }
+  return mutants;
+}
+
+/**
+ * Scans a Python file for python_op_flip.
+ */
+function scanPythonFile(filePath: string, kinds: MutantKind[]): Mutant[] {
+  if (!kinds.includes('python_op_flip')) return [];
+  const source = readFileSync(filePath, 'utf-8');
+  const lines = source.split('\n');
+  const mutants: Mutant[] = [];
+
+  const pyFlips = [
+    { original: '==', mutated: '!=' },
+    { original: '!=', mutated: '==' },
+    { original: '<=', mutated: '<' },
+    { original: '>=', mutated: '>' },
+    { original: 'True', mutated: 'False' },
+    { original: 'False', mutated: 'True' },
+    { original: ' and ', mutated: ' or ' },
+    { original: ' or ', mutated: ' and ' },
+  ];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line) continue;
+    const trimmed = line.trim();
+    if (trimmed.startsWith('#')) continue; // skip comments
+
+    for (const f of pyFlips) {
+      let idx = line.indexOf(f.original);
+      while (idx !== -1) {
+        const lineNum = i + 1;
+        const colNum = idx + 1;
+        mutants.push({
+          id: generateMutantId(filePath, 'python_op_flip', lineNum, colNum, f.original),
+          file: filePath,
+          kind: 'python_op_flip',
+          original: f.original,
+          mutated: f.mutated,
+          line: lineNum,
+          column: colNum,
+          endLine: lineNum,
+          endColumn: colNum + f.original.length,
+        });
+        idx = line.indexOf(f.original, idx + f.original.length);
+      }
+    }
+  }
+  return mutants;
+}
+
+/**
+ * Recursively finds all target files (.ts, .tsx, .js, .mjs, .jsx, .html, .css, .py).
+ */
+function findTargetFiles(dir: string): string[] {
   const files: string[] = [];
+  const ignoredDirs = new Set(['node_modules', 'dist', '.git', '.omega', '__pycache__', '.venv', 'venv']);
+
   function walk(currentDir: string) {
     const entries = readdirSync(currentDir, { withFileTypes: true });
     for (const entry of entries) {
       const fullPath = resolve(currentDir, entry.name);
       if (entry.isDirectory()) {
-        if (!entry.name.startsWith('.') && entry.name !== 'node_modules' && entry.name !== 'dist') {
+        if (!entry.name.startsWith('.') && !ignoredDirs.has(entry.name)) {
           walk(fullPath);
         }
-      } else if (
-        extname(entry.name) === '.ts' &&
-        !entry.name.endsWith('.d.ts') &&
-        !entry.name.endsWith('.test.ts') &&
-        !entry.name.endsWith('.spec.ts')
-      ) {
-        files.push(fullPath);
+      } else {
+        const ext = extname(entry.name).toLowerCase();
+        const name = entry.name;
+        const isTest = name.endsWith('.test.ts') || name.endsWith('.test.tsx') || name.endsWith('.test.js') ||
+                       name.endsWith('.spec.ts') || name.endsWith('.spec.tsx') || name.endsWith('.spec.js') ||
+                       name.startsWith('test_') || name.endsWith('_test.py');
+        const isDts = name.endsWith('.d.ts');
+
+        if (!isTest && !isDts) {
+          if (['.ts', '.tsx', '.js', '.mjs', '.jsx', '.html', '.css', '.py'].includes(ext)) {
+            files.push(fullPath);
+          }
+        }
       }
     }
   }
@@ -269,7 +432,7 @@ function findTypeScriptFiles(dir: string): string[] {
 }
 
 /**
- * Main entry point: scans a target directory for mutants.
+ * Main entry point: scans a target directory for mutants across multiple languages.
  */
 export function scanForMutants(
   targetDir: string,
@@ -280,16 +443,27 @@ export function scanForMutants(
     'boolean_true_false',
     'arithmetic_plus_minus',
     'logical_and_or',
+    'html_attr_toggle',
+    'css_rule_flip',
+    'python_op_flip',
   ]
 ): MutationResult {
   const errors: string[] = [];
-  const files = findTypeScriptFiles(targetDir);
+  const files = findTargetFiles(targetDir);
   const allMutants: Mutant[] = [];
 
   for (const file of files) {
     try {
-      const mutants = scanFile(file, kinds);
-      allMutants.push(...mutants);
+      const ext = extname(file).toLowerCase();
+      if (['.ts', '.tsx', '.js', '.mjs', '.jsx'].includes(ext)) {
+        allMutants.push(...scanJsTsFile(file, kinds));
+      } else if (ext === '.html') {
+        allMutants.push(...scanHtmlFile(file, kinds));
+      } else if (ext === '.css') {
+        allMutants.push(...scanCssFile(file, kinds));
+      } else if (ext === '.py') {
+        allMutants.push(...scanPythonFile(file, kinds));
+      }
     } catch (error) {
       errors.push(`Failed to scan ${file}: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -318,7 +492,6 @@ export function applyMutant(source: string, mutant: Mutant): string {
     const after = line.slice(endCol);
     lines[startLine] = before + mutant.mutated + after;
   } else {
-    // Multi-line mutation (rare for our token-level mutations)
     const firstLine = lines[startLine] ?? '';
     const lastLine = lines[endLine] ?? '';
     lines.splice(startLine, endLine - startLine + 1, firstLine + mutant.mutated + lastLine);

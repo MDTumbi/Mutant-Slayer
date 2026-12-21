@@ -71,12 +71,13 @@ export function buildReportData(
     pending: mutants.filter(m => m.status === 'pending').length,
   };
 
+  const denom = Math.max(1, stats.total - stats.skipped);
   const initialMutationScore = stats.total > 0
-    ? ((stats.killed + stats.slayed) / (stats.total - stats.skipped)) * 100
+    ? (stats.killed / denom) * 100
     : 0;
 
   const finalMutationScore = stats.total > 0
-    ? ((stats.killed + stats.slayed) / (stats.total - stats.skipped)) * 100
+    ? ((stats.killed + stats.slayed) / denom) * 100
     : 0;
 
   return {

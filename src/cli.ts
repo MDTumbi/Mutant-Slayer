@@ -4,8 +4,8 @@
  */
 
 import { program } from 'commander';
-import { resolve } from 'path';
-import { existsSync, mkdirSync, writeFileSync, appendFileSync } from 'fs';
+import { resolve, relative } from 'path';
+import { existsSync, mkdirSync, writeFileSync, appendFileSync, readdirSync, statSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { scanForMutants, Mutant, MutationResult } from './mutator.js';
 import {
@@ -193,21 +193,6 @@ async function runSlayer(context: RunContext): Promise<void> {
   const toSlay = options.maxSlay > 0 ? survivedMutants.slice(0, options.maxSlay) : survivedMutants;
   logger.info(`⚔️ Slayer: Attempting to slay ${toSlay.length}/${survivedMutants.length} survived mutants (max: ${options.maxSlay || 'unlimited'})...`);
 
-  // Find test file for the target
-  const testFiles = ['billing.test.ts', 'test.ts', 'spec.ts'];
-  let testFile = '';
-  for (const tf of testFiles) {
-    if (existsSync(resolve(targetDir, tf))) {
-      testFile = tf;
-      break;
-    }
-  }
-
-  if (!testFile) {
-    logger.error('No test file found in target directory');
-    return;
-  }
-
   let slayed = 0;
   let skipped = 0;
 
@@ -219,6 +204,46 @@ async function runSlayer(context: RunContext): Promise<void> {
 
     logger.info(`⚔️ Slaying mutant ${mutantState.id}...`);
 
+    // Find test file for the target
+    function findTestFiles(dir: string): string[] {
+      const results: string[] = [];
+      function walk(current: string) {
+        if (!existsSync(current)) return;
+        const entries = readdirSync(current, { withFileTypes: true });
+        for (const entry of entries) {
+          const full = resolve(current, entry.name);
+          if (entry.isDirectory()) {
+            if (!entry.name.startsWith('.') && entry.name !== 'node_modules' && entry.name !== 'dist') {
+              walk(full);
+            }
+          } else {
+            const name = entry.name;
+            if (
+              name.endsWith('.test.ts') || name.endsWith('.test.tsx') || name.endsWith('.test.js') || name.endsWith('.test.mjs') ||
+              name.endsWith('.spec.ts') || name.endsWith('.spec.tsx') || name.endsWith('.spec.js') || name.endsWith('.spec.mjs') ||
+              name.startsWith('test_') || name.endsWith('_test.py')
+            ) {
+              results.push(full);
+            }
+          }
+        }
+      }
+      walk(dir);
+      return results;
+    }
+
+    const allTestFiles = findTestFiles(targetDir);
+    let testFile = '';
+
+    if (allTestFiles.length > 0) {
+      const mutantBase = resolve(targetDir, mutantState.file).replace(/\.[^/.]+$/, '');
+      const matched = allTestFiles.find(tf => tf.replace(/\.[^/.]+$/, '').toLowerCase() === mutantBase.toLowerCase());
+      testFile = matched ? resolve(targetDir, matched) : allTestFiles[0]!;
+      testFile = relative(targetDir, testFile);
+    } else {
+      testFile = 'billing.test.ts';
+    }
+
     const slayResult = await slayMutant(
       {
         id: mutantState.id,
@@ -229,7 +254,7 @@ async function runSlayer(context: RunContext): Promise<void> {
         line: mutantState.line,
         column: mutantState.column,
         endLine: mutantState.line,
-        endColumn: mutantState.column + mutantState.mutated.length,
+        endColumn: mutantState.column + mutantState.original.length,
       },
       targetDir,
       testFile,
