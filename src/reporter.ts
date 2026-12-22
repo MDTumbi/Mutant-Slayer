@@ -76,18 +76,38 @@ export function formatReportPath(filePath: string): string {
 }
 
 /**
- * Shortens a mutant ID for clean compact display.
+ * Shortens a mutant ID to ONLY the short hash (e.g. MUT-fe1d..bbfb).
  */
 export function shortMutantId(id: string): string {
   if (!id.startsWith('MUT-')) return id;
   const parts = id.split('-');
-  if (parts.length >= 3) {
-    const kindAbbr = parts[1] || 'MUT';
-    const hash = parts[parts.length - 1] || '';
+  const hash = parts[parts.length - 1] || '';
+  if (hash.length >= 8) {
     const sliceLen = Math.min(4, Math.floor(hash.length / 2));
-    return `MUT-${kindAbbr}-${hash.slice(0, sliceLen)}..${hash.slice(-sliceLen)}`;
+    return `MUT-${hash.slice(0, sliceLen)}..${hash.slice(-sliceLen)}`;
   }
   return id;
+}
+
+function getStatusEmoji(status: MutantStatus): string {
+  const emojis: Record<MutantStatus, string> = {
+    killed: '✅',
+    survived: '🧟',
+    slayed: '⚔️',
+    skipped: '⏭️',
+    pending: '⏳',
+    error: '❌',
+  };
+  return emojis[status] || '❓';
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
 }
 
 /**
@@ -264,6 +284,10 @@ export function generateHtmlReport(data: ReportData): string {
   <title>Mutant Slayer Morning Report - ${data.runId}</title>
   <style>
     @page { size: A4; margin: 12mm; }
+    @media print {
+      body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .header { -webkit-print-color-adjust: exact; print-color-adjust: exact; background: #0f172a !important; color: #ffffff !important; }
+    }
     :root {
       --primary: #2563eb;
       --success: #22c55e;
@@ -276,10 +300,10 @@ export function generateHtmlReport(data: ReportData): string {
       --border: #e2e8f0;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-    body { background: var(--background); color: var(--text); line-height: 1.5; padding: 1.5rem; font-size: 11px; }
+    body { background: var(--background); color: var(--text); line-height: 1.5; padding: 1.5rem; font-size: 11px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .container { max-width: 960px; margin: 0 auto; background: var(--card-bg); border-radius: 16px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05); overflow: hidden; border: 1px solid var(--border); }
-    .header { background: linear-gradient(135deg, #0f172a 1-%, #1e293b 100%); color: #ffffff; padding: 1.75rem 2rem; text-align: center; break-inside: avoid; border-bottom: 3px solid #3b82f6; }
-    .header h1 { font-size: 1.85rem; font-weight: 800; letter-spacing: -0.025em; margin-bottom: 0.35rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem; white-space: nowrap; }
+    .header { background: #0f172a; color: #ffffff; padding: 1.75rem 2rem; text-align: center; break-inside: avoid; border-bottom: 3px solid #3b82f6; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .header h1 { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.025em; margin-bottom: 0.35rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem; white-space: nowrap; color: #ffffff; }
     .header p { color: #94a3b8; font-size: 0.9rem; font-weight: 400; }
     .meta-bar {
       display: grid;
@@ -317,7 +341,7 @@ export function generateHtmlReport(data: ReportData): string {
     .score-card {
       background: #ffffff;
       border-radius: 10px;
-      padding: 1rem 0.5rem;
+      padding: 1rem 0.35rem;
       text-align: center;
       border: 1px solid var(--border);
       box-shadow: 0 1px 3px rgba(0,0,0,0.02);
@@ -333,8 +357,8 @@ export function generateHtmlReport(data: ReportData): string {
     .score-card.final::before { background: var(--success); }
     .score-card.improvement::before { background: #8b5cf6; }
     .score-card.tests::before { background: var(--primary); }
-    .score-value { font-size: 1.6rem; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
-    .score-label { font-size: 0.65rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; font-weight: 600; margin-top: 0.2rem; }
+    .score-value { font-size: 1.5rem; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
+    .score-label { font-size: 0.6rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; font-weight: 600; margin-top: 0.2rem; }
     .progress-bar-container {
       margin-top: 1.25rem;
       background: #e2e8f0;
@@ -360,13 +384,13 @@ export function generateHtmlReport(data: ReportData): string {
     table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; table-layout: fixed; }
     thead { display: table-header-group; }
     tr { break-inside: avoid; }
-    th, td { padding: 0.55rem 0.75rem; text-align: left; border-bottom: 1px solid var(--border); word-break: break-word; font-size: 11px; }
-    th { background: #f8fafc; font-weight: 600; color: #475569; text-transform: uppercase; font-size: 0.65rem; letter-spacing: 0.05em; }
+    th, td { padding: 0.45rem 0.5rem; text-align: left; border-bottom: 1px solid var(--border); word-break: break-word; font-size: 10.5px; }
+    th { background: #f8fafc; font-weight: 600; color: #475569; text-transform: uppercase; font-size: 0.62rem; letter-spacing: 0.05em; }
     tr:hover td { background: #f8fafc; }
-    .col-id { width: 22%; }
-    .col-file { width: 34%; }
-    .col-kind { width: 20%; }
-    .col-details { width: 24%; }
+    .col-id { width: 18%; }
+    .col-file { width: 38%; }
+    .col-kind { width: 26%; }
+    .col-details { width: 18%; }
     .status-badge {
       display: inline-flex;
       align-items: center;
@@ -410,9 +434,10 @@ export function generateHtmlReport(data: ReportData): string {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       background: #f1f5f9;
       border: 1px solid var(--border);
-      padding: 0.1rem 0.35rem;
+      padding: 0.1rem 0.3rem;
       border-radius: 4px;
-      font-size: 10px;
+      font-size: 9.5px;
+      word-break: break-all;
     }
     .footer { text-align: center; padding: 1.25rem; background: #f8fafc; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 0.75rem; break-inside: avoid; }
   </style>
@@ -554,9 +579,9 @@ export function generateHtmlReport(data: ReportData): string {
       const compactId = shortMutantId(m.id);
       html += `
             <tr>
-              <td><span style="font-family: monospace; font-weight: 600; white-space: nowrap;">${compactId}</span></td>
-              <td><code style="word-break: break-all;">${m.file}:${m.line}</code></td>
-              <td><code style="white-space: nowrap; background: #f1f5f9; padding: 0.1rem 0.3rem; border-radius: 4px;">${m.kind}</code></td>
+              <td><span style="font-family: monospace; font-weight: 600; white-space: nowrap; font-size: 9.5px;">${compactId}</span></td>
+              <td><code style="word-break: break-all; font-size: 10px;">${m.file}:${m.line}</code></td>
+              <td><code style="white-space: nowrap; background: #f1f5f9; padding: 0.1rem 0.25rem; border-radius: 4px; font-size: 9.5px;">${m.kind}</code></td>
               <td><span class="diff-pill">${escapeHtml(m.original)} → ${escapeHtml(m.mutated)}</span></td>
             </tr>`;
     }
@@ -578,27 +603,6 @@ export function generateHtmlReport(data: ReportData): string {
 </html>`;
 
   return html;
-}
-
-function getStatusEmoji(status: MutantStatus): string {
-  const emojis: Record<MutantStatus, string> = {
-    killed: '✅',
-    survived: '🧟',
-    slayed: '⚔️',
-    skipped: '⏭️',
-    pending: '⏳',
-    error: '❌',
-  };
-  return emojis[status] || '❓';
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
 }
 
 /**
@@ -692,7 +696,7 @@ export async function exportReportPdf(htmlPath: string, reportData: ReportData):
 /**
  * Writes both markdown and HTML reports to disk, and exports PDF to Downloads.
  */
-export async function writeReports(data: ReportData, outputDir: string = 'reports'): Promise<{ markdown: string; html: string; pdf: string }> {
+export async function reportMain(data: ReportData, outputDir: string = 'reports'): Promise<{ markdown: string; html: string; pdf: string }> {
   const fullOutputDir = resolve(outputDir);
   if (!existsSync(fullOutputDir)) {
     mkdirSync(fullOutputDir, { recursive: true });
@@ -714,3 +718,5 @@ export async function writeReports(data: ReportData, outputDir: string = 'report
 
   return { markdown: mdPath, html: htmlPath, pdf: pdfPath };
 }
+
+export { reportMain as writeReports };
