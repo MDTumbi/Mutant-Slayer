@@ -3,7 +3,7 @@
  */
 
 import { writeFileSync, mkdirSync, existsSync } from 'fs';
-import { resolve, dirname, join } from 'path';
+import { resolve, dirname, join, relative } from 'path';
 import os from 'os';
 import { execSync } from 'child_process';
 import PDFDocument from 'pdfkit';
@@ -61,6 +61,18 @@ export interface ReportData {
 }
 
 /**
+ * Formats a target or file path cleanly relative to cwd.
+ */
+export function formatReportPath(filePath: string): string {
+  try {
+    const rel = relative(process.cwd(), resolve(filePath));
+    return rel.startsWith('..') ? filePath : rel.replace(/\\/g, '/');
+  } catch {
+    return filePath;
+  }
+}
+
+/**
  * Builds report data from checkpoint and run metadata.
  */
 export function buildReportData(
@@ -88,7 +100,7 @@ export function buildReportData(
 
   return {
     runId: options.runId,
-    targetDir: options.targetDir,
+    targetDir: formatReportPath(options.targetDir),
     startTime: options.startTime.toISOString(),
     endTime: options.endTime.toISOString(),
     durationMs: options.endTime.getTime() - options.startTime.getTime(),
@@ -101,7 +113,7 @@ export function buildReportData(
     },
     slayedMutants: options.slayedMutants.map(({ mutant, testAdded }) => ({
       id: mutant.id,
-      file: mutant.file,
+      file: formatReportPath(mutant.file),
       kind: mutant.kind,
       original: mutant.original,
       mutated: mutant.mutated,
@@ -110,7 +122,7 @@ export function buildReportData(
     })),
     skippedMutants: options.skippedMutants.map(m => ({
       id: m.id,
-      file: m.file,
+      file: formatReportPath(m.file),
       kind: m.kind,
       reason: m.testResult?.error || 'No verification',
     })),
@@ -166,8 +178,8 @@ export function generateMarkdownReport(data: ReportData): string {
   }
 
   if (data.skippedMutants.length > 0) {
-    md += `## ⏭️ Skipped Mutants (${data.skippedMutants.length})\n\n`;
-    md += `| Mutant | File | Kind | Reason |\n`;
+    md += `## 🧟 Remaining Surviving Mutants (${data.skippedMutants.length})\n\n`;
+    md += `| Mutant | File | Kind | Details |\n`;
     md += `|--------|------|------|--------|\n`;
     for (const m of data.skippedMutants) {
       md += `| \`${m.id}\` | \`${m.file}\` | \`${m.kind}\` | ${m.reason} |\n`;
@@ -214,6 +226,7 @@ export function generateHtmlReport(data: ReportData): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Mutant Slayer Morning Report - ${data.runId}</title>
   <style>
+    @page { size: A4; margin: 14mm; }
     :root {
       --primary: #2563eb;
       --success: #22c55e;
@@ -227,8 +240,8 @@ export function generateHtmlReport(data: ReportData): string {
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     body { background: var(--background); color: var(--text); line-height: 1.5; padding: 2rem; }
-    .container { max-width: 960px; margin: 0 auto; background: var(--card-bg); border-radius: 16px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1); overflow: hidden; }
-    .header { background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%); color: #ffffff; padding: 2.5rem; text-align: center; }
+    .container { max-width: 960px; margin: 0 auto; background: var(--card-bg); border-radius: 16px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1); overflow: hidden; break-inside: avoid; }
+    .header { background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%); color: #ffffff; padding: 2.5rem; text-align: center; break-inside: avoid; }
     .header h1 { font-size: 2.25rem; font-weight: 800; margin-bottom: 0.5rem; display: flex; align-items: center; justify-content: center; gap: 0.75rem; }
     .header p { color: #94a3b8; font-size: 1rem; }
     .meta-bar {
@@ -238,39 +251,43 @@ export function generateHtmlReport(data: ReportData): string {
       padding: 1.5rem 2.5rem;
       background: #fafafa;
       border-bottom: 1px solid #e5e7eb;
+      break-inside: avoid;
     }
-    .meta-item { text-align: center; }
+    .meta-item { text-align: center; word-break: break-word; }
     .meta-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: #6b7280; }
-    .meta-value { font-size: 1.25rem; font-weight: 600; color: #1f2937; }
+    .meta-value { font-size: 1.1rem; font-weight: 600; color: #1f2937; word-break: break-all; }
     .content { padding: 2.5rem; }
-    .section { margin-bottom: 2.5rem; }
+    .section { margin-bottom: 2.5rem; break-inside: avoid; }
     .section h2 {
       font-size: 1.5rem;
       color: #1f2937;
       margin-bottom: 1rem;
       padding-bottom: 0.5rem;
       border-bottom: 2px solid #e5e7eb;
+      break-inside: avoid;
     }
     .score-cards {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      grid-template-columns: repeat(4, 1fr);
       gap: 1rem;
+      break-inside: avoid;
     }
     .score-card {
       background: linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 100%);
       border-radius: 12px;
-      padding: 1.5rem;
+      padding: 1.25rem;
       text-align: center;
       border: 1px solid #d1d5db;
+      break-inside: avoid;
     }
     .score-card.initial { border-left: 4px solid #ef4444; }
     .score-card.final { border-left: 4px solid #22c55e; }
     .score-card.improvement { border-left: 4px solid #8b5cf6; }
     .score-card.tests { border-left: 4px solid #3b82f6; }
-    .score-value { font-size: 2.5rem; font-weight: 700; color: #1f2937; }
-    .score-label { font-size: 0.875rem; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; }
-    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
-    th, td { padding: 0.75rem 1rem; text-align: left; border-bottom: 1px solid #e5e7eb; }
+    .score-value { font-size: 2rem; font-weight: 700; color: #1f2937; }
+    .score-label { font-size: 0.75rem; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; break-inside: avoid; }
+    th, td { padding: 0.75rem 1rem; text-align: left; border-bottom: 1px solid #e5e7eb; word-break: break-word; }
     th { background: #f9fafb; font-weight: 600; color: #374151; }
     tr:hover td { background: #f9fafb; }
     .status-badge {
@@ -289,6 +306,7 @@ export function generateHtmlReport(data: ReportData): string {
       border-radius: 8px;
       padding: 1.25rem;
       margin-bottom: 1rem;
+      break-inside: avoid;
     }
     .mutant-header {
       display: flex;
@@ -296,7 +314,7 @@ export function generateHtmlReport(data: ReportData): string {
       align-items: center;
       margin-bottom: 0.75rem;
     }
-    .mutant-id { font-family: monospace; font-size: 0.875rem; color: #6b7280; }
+    .mutant-id { font-family: monospace; font-size: 0.875rem; color: #6b7280; word-break: break-all; }
     .code-block {
       background: #1f2937;
       color: #e5e7eb;
@@ -306,14 +324,10 @@ export function generateHtmlReport(data: ReportData): string {
       font-family: 'Monaco', 'Menlo', monospace;
       font-size: 0.875rem;
       margin-top: 0.5rem;
+      white-space: pre-wrap;
+      word-break: break-all;
     }
-    .timeline { position: relative; padding-left: 2rem; margin-top: 1rem; }
-    .timeline::before { content: ''; position: absolute; left: 0.5rem; top: 0.25rem; bottom: 0.25rem; width: 2px; background: #e5e7eb; }
-    .timeline-item { position: relative; margin-bottom: 1.25rem; }
-    .timeline-item::before { content: ''; position: absolute. left: -1.75rem; top: 0.25rem; width: 10px; height: 10px; border-radius: 50%; background: #2563eb; border: 2px solid #ffffff; }
-    .timeline-time { font-size: 0.75rem; color: #6b7280; font-weight: 600; }
-    .timeline-text { font-size: 0.875rem; color: #1f2937; }
-    .footer { text-align: center; padding: 1.5rem; background: #fafafa; border-top: 1px solid #e5e7eb; color: #6b7280; font-size: 0.875rem; }
+    .footer { text-align: center; padding: 1.5rem; background: #fafafa; border-top: 1px solid #e5e7eb; color: #6b7280; font-size: 0.875rem; break-inside: avoid; }
   </style>
 </head>
 <body>
@@ -326,11 +340,11 @@ export function generateHtmlReport(data: ReportData): string {
     <div class="meta-bar">
       <div class="meta-item">
         <div class="meta-label">Run ID</div>
-        <div class="meta-value" style="font-size: 0.95rem; font-family: monospace;">${data.runId.slice(0, 13)}...</div>
+        <div class="meta-value" style="font-size: 0.85rem; font-family: monospace;">${data.runId}</div>
       </div>
       <div class="meta-item">
         <div class="meta-label">Target Directory</div>
-        <div class="meta-value" style="font-size: 0.95rem; font-family: monospace;">${data.targetDir}</div>
+        <div class="meta-value" style="font-size: 0.85rem; font-family: monospace;">${data.targetDir}</div>
       </div>
       <div class="meta-item">
         <div class="meta-label">Duration</div>
@@ -400,7 +414,7 @@ export function generateHtmlReport(data: ReportData): string {
     html += `
       <section class="section">
         <h2>⚔️ Slayed Mutants (${data.slayedMutants.length})</h2>
-        <p>These mutants survived initially but were killed by newly generated tests:</p>`;
+        <p style="margin-bottom: 1rem; color: var(--text-muted);">These mutants survived initially but were successfully killed by newly generated tests:</p>`;
 
     for (const m of data.slayedMutants) {
       html += `
@@ -411,9 +425,9 @@ export function generateHtmlReport(data: ReportData): string {
             </span>
             <span class="mutant-id">${m.id}</span>
           </div>
-          <div style="margin-bottom: 0.5rem;"><strong>File:</strong> <code>${m.file}:${m.line}</code></div>
+          <div style="margin-bottom: 0.5rem; word-break: break-all;"><strong>File:</strong> <code>${m.file}:${m.line}</code></div>
           <div style="margin-bottom: 0.5rem;"><strong>Kind:</strong> <code>${m.kind}</code></div>
-          <div style="margin-bottom: 1rem;"><strong>Mutation:</strong> <code>${m.original}</code> → <code>${m.mutated}</code></div>
+          <div style="margin-bottom: 1rem; word-break: break-all;"><strong>Mutation:</strong> <code>${m.original}</code> → <code>${m.mutated}</code></div>
           <div><strong>Test Added:</strong></div>
           <pre class="code-block">${escapeHtml(m.testAdded)}</pre>
         </div>`;
@@ -425,11 +439,11 @@ export function generateHtmlReport(data: ReportData): string {
   if (data.skippedMutants.length > 0) {
     html += `
       <section class="section">
-        <h2>⏭️ Skipped Mutants (${data.skippedMutants.length})</h2>
-        <p>These mutants could not be slayed and were skipped:</p>
+        <h2>🧟 Remaining Surviving Mutants (${data.skippedMutants.length})</h2>
+        <p style="margin-bottom: 1rem; color: var(--text-muted);">These surviving mutants could not be automatically slayed during this run:</p>
         <table>
           <thead>
-            <tr><th>Mutant</th><th>File</th><th>Kind</th><th>Reason</th></tr>
+            <tr><th>Mutant ID</th><th>File:Line</th><th>Kind</th><th>Details</th></tr>
           </thead>
           <tbody>`;
 
@@ -439,7 +453,7 @@ export function generateHtmlReport(data: ReportData): string {
               <td><code>${m.id}</code></td>
               <td><code>${m.file}</code></td>
               <td><code>${m.kind}</code></td>
-              <td>${escapeHtml(m.reason)}</td>
+              <td style="word-break: break-all;">${escapeHtml(m.reason)}</td>
             </tr>`;
     }
 
@@ -450,29 +464,6 @@ export function generateHtmlReport(data: ReportData): string {
   }
 
   html += `
-      <section class="section">
-        <h2>🕐 Timeline</h2>
-        <div class="timeline">
-          <div class="timeline-item">
-            <div class="timeline-time">${startLocal}</div>
-            <div class="timeline-text">Run started</div>
-          </div>`;
-
-  if (data.crashRecoveries > 0) {
-    html += `
-          <div class="timeline-item">
-            <div class="timeline-time">—</div>
-            <div class="timeline-text">${data.crashRecoveries} crash recovery point(s) detected</div>
-          </div>`;
-  }
-
-  html += `
-          <div class="timeline-item">
-            <div class="timeline-time">${endLocal}</div>
-            <div class="timeline-text">Run completed</div>
-          </div>
-        </div>
-      </section>
     </div>
 
     <footer class="footer">
@@ -519,12 +510,12 @@ export async function exportReportPdf(htmlPath: string, reportData: ReportData):
   const pdfFileName = `mutant-slayer-report-${reportData.runId.slice(0, 8)}.pdf`;
   const pdfPath = join(downloadsDir, pdfFileName);
 
-  // Try Chrome headless first
+  // Try Chrome headless first with --no-pdf-header-footer
   const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
   if (existsSync(chromePath)) {
     try {
       const fileUrl = `file://${resolve(htmlPath).replace(/\\/g, '/')}`;
-      const cmd = `"${chromePath}" --headless=new --disable-gpu --print-to-pdf="${pdfPath}" "${fileUrl}"`;
+      const cmd = `"${chromePath}" --headless=new --disable-gpu --no-pdf-header-footer --print-to-pdf="${pdfPath}" "${fileUrl}"`;
       execSync(cmd, { stdio: 'ignore', timeout: 15000 });
       if (existsSync(pdfPath)) {
         return pdfPath;

@@ -5,9 +5,9 @@
  */
 
 import { program } from 'commander';
-import { resolve, relative, join } from 'path';
-import { existsSync, mkdirSync, writeFileSync, appendFileSync, readdirSync, readFileSync } from 'fs';
-import { execSync } from 'child_process';
+import { resolve, relative, join, dirname } from 'path';
+import { existsSync, mkdirSync, writeFileSync, appendFileSync, readdirSync, readFileSync, rmSync } from 'fs';
+import { execSync, execFileSync } from 'child_process';
 import { randomUUID } from 'crypto';
 import readline from 'readline/promises';
 import { stdin as input, stdout as output } from 'process';
@@ -50,13 +50,11 @@ interface RunContext {
   logger: ReturnType<typeof createLogger>;
 }
 
-function createLogger(logFile: string, runLogFile: string, verbose: boolean) {
+function createLogger(logFile: string, runLogFile: string) {
   const log = (level: string, message: string, ...args: unknown[]) => {
     const timestamp = new Date().toISOString();
     const formatted = `[${timestamp}] [${level}] ${message}`;
-    if (verbose) {
-      console.log(formatted, ...args);
-    }
+    console.log(formatted, ...args);
     appendFileSync(logFile, formatted + '\n', 'utf-8');
     appendFileSync(runLogFile, formatted + '\n', 'utf-8');
   };
@@ -65,7 +63,7 @@ function createLogger(logFile: string, runLogFile: string, verbose: boolean) {
     info: (msg: string, ...args: unknown[]) => log('INFO', msg, ...args),
     warn: (msg: string, ...args: unknown[]) => log('WARN', msg, ...args),
     error: (msg: string, ...args: unknown[]) => log('ERROR', msg, ...args),
-    debug: (msg: string, ...args: unknown[]) => { if (verbose) log('DEBUG', msg, ...args); },
+    debug: (msg: string, ...args: unknown[]) => log('DEBUG', msg, ...args),
   };
 }
 
@@ -214,6 +212,7 @@ export async function runNightShift(rawOpts: {
   maxSlay?: number;
   noSlay?: boolean;
   verbose?: boolean;
+  resetCheckpoint?: boolean;
 }): Promise<string> {
   const targetDir = resolve(rawOpts.target);
   const options: CliOptions = {
@@ -230,10 +229,18 @@ export async function runNightShift(rawOpts: {
   if (!existsSync(logsDir)) mkdirSync(logsDir, { recursive: true });
   const logFile = resolve(logsDir, `run-${runId.slice(0, 8)}.log`);
   const runLogFile = resolve(logsDir, 'run.log');
-  const logger = createLogger(logFile, runLogFile, options.verbose);
+  const logger = createLogger(logFile, runLogFile);
 
   logger.info(`🚀 Mutant Slayer starting run ${runId}`);
   logger.info(`📂 Target directory: ${targetDir}`);
+
+  if (rawOpts.resetCheckpoint) {
+    const stateFile = resolve(targetDir, '.omega', 'mutant-state.json');
+    if (existsSync(stateFile)) {
+      rmSync(stateFile, { force: true });
+      logger.info(`🔄 Reset previous checkpoint for target ${targetDir}`);
+    }
+  }
 
   const checkpoint = readCheckpoint(targetDir);
   if (!checkpoint) {
@@ -270,7 +277,7 @@ export async function runNightShift(rawOpts: {
   };
 
   const scanResult = await runScout(context);
-  if (!checkpoint) {
+  if (!checkpoint || rawOpts.resetCheckpoint) {
     context.checkpoint = createInitialCheckpoint(targetDir, scanResult.mutants);
     writeCheckpoint(targetDir, context.checkpoint);
     logger.info(`💾 Checkpoint created with ${scanResult.mutants.length} mutants`);
@@ -347,7 +354,12 @@ export async function resolveTargetInput(inputTarget?: string): Promise<string> 
       
       console.log(`📦 Installing dependencies (npm install) in ${targetPath}...`);
       try {
-        execSync('npm install', { cwd: targetPath, stdio: 'inherit' });
+        const npmCliPath = resolve(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
+        if (existsSync(npmCliPath)) {
+          execFileSync(process.execPath, [npmCliPath, 'install'], { cwd: targetPath, stdio: 'inherit' });
+        } else {
+          execSync('npm install', { cwd: targetPath, stdio: 'inherit' });
+        }
       } catch (depErr) {
         console.warn(`⚠️ Warning: npm install failed or skipped for cloned repo: ${depErr instanceof Error ? depErr.message : String(depErr)}`);
       }
@@ -442,9 +454,7 @@ async function runAnimatedInteractiveFlow() {
   console.clear();
   const spinnerChars = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
   
-  // ~2-second animated startup sequence initializing core modules
   const startTime = Date.now();
-  let step = 0;
   const initSteps = [
     'Initializing Mutant Slayer Core...',
     'Loading Omega State & Checkpoint Engine...',
@@ -460,21 +470,22 @@ async function runAnimatedInteractiveFlow() {
   }
   console.clear();
 
-  // Full-width dynamic banner
   const width = Math.max(60, (process.stdout.columns || 80) - 2);
   const topBottomRule = '═'.repeat(width);
 
   console.log(`\x1b[38;5,51m╔${topBottomRule}╗\x1b[0m`);
-  console.log(`\x1b[38;5,51m║\x1b[0m  \x1b[1;38;5,214m🧬⚔️  M U T A N T   S L A Y E R\x1b[0m — Standalone Interactive AGI CLI     \x1b[38;5,51m║\x1b[0m`);
-  console.log(`\x1b[38;5,51m║\x1b[0m  \x1b[38;5,245mDeterministic AST Mutation & Test Hardening Agent (Omega × Sonar)\x1b[0m \x1b[38;5,51m║\x1b[0m`);
+  console.log(`\x1b[38;5,51m║\x1b[0m  \x1b[1;38;5,214m🧬⚔️  M U T A N T   S L A Y E R\x1b[0m — Standalone Interactive AGI CLI`);
+  console.log(`\x1b[38;5,51m║\x1b[0m  \x1b[38;5,245mDeterministic AST Mutation & Test Hardening Agent (Omega × Sonar)\x1b[0m`);
   console.log(`\x1b[38;5,51m╚${topBottomRule}╝\x1b[0m\n`);
 
   const rl = readline.createInterface({ input, output });
 
   try {
-    // Guided Prompts
     const targetInput = await rl.question(`\x1b[32m?\x1b[0m \x1b[1mPaste a GitHub repo URL or local folder path\x1b[0m \x1b[2m(Enter for targets/billing-core):\x1b[0m `);
     const targetDir = await resolveTargetInput(targetInput || 'targets/billing-core');
+
+    const resetInput = await rl.question(`\x1b[32m?\x1b[0m \x1b[1mReset previous checkpoint if present? (y/N)\x1b[0m \x1b[2m[N]:\x1b[0m `);
+    const resetCheckpoint = resetInput.trim().toLowerCase() === 'y';
 
     const maxSlayInput = await rl.question(`\x1b[32m?\x1b[0m \x1b[1mMax surviving mutants for Tirion to fix with new tests\x1b[0m \x1b[2m[5]:\x1b[0m `);
     const maxSlay = maxSlayInput.trim() ? Number.parseInt(maxSlayInput, 10) : 5;
@@ -489,14 +500,14 @@ async function runAnimatedInteractiveFlow() {
       minHours,
       maxSlay,
       paceMs: 500,
+      resetCheckpoint,
     });
 
-    // Boxed Success Summary
     console.log(`\n\x1b[38;5,46m╔═════════════════════════════════════════════════════════════╗\x1b[0m`);
-    console.log(`\x1b[38;5,46m║\x1b[0m  \x1b[1;38;5,46m🎉 MUTANT SLAYER PIPELINE COMPLETED SUCCESSFULLY!\x1b[0m            \x1b[38;5,46m║\x1b[0m`);
+    console.log(`\x1b[38;5,46m║\x1b[0m  \x1b[1;38;5,46m🎉 MUTANT SLAYER PIPELINE COMPLETED SUCCESSFULLY!\x1b[0m            `);
     console.log(`\x1b[38;5,46m╠═════════════════════════════════════════════════════════════╣\x1b[0m`);
-    console.log(`\x1b[38;5,46m║\x1b[0m  Morning Report PDF saved to:                               \x1b[38;5,46m║\x1b[0m`);
-    console.log(`\x1b[38;5,46m║\x1b[0m  \x1b[4m${pdfPath}\x1b[0m                          \x1b[38;5,46m║\x1b[0m`);
+    console.log(`\x1b[38;5,46m║\x1b[0m  Morning Report PDF saved to:                               `);
+    console.log(`\x1b[38;5,46m║\x1b[0m  \x1b[4m${pdfPath}\x1b[0m                          `);
     console.log(`\x1b[38;5,46m╚═════════════════════════════════════════════════════════════╝\x1b[0m\n`);
 
   } finally {
@@ -518,6 +529,7 @@ program
   .option('-m, --max-slay <n>', 'Maximum mutants to slay per run', '10')
   .option('--no-slay', 'Disable slayer phase (runner only)')
   .option('-v, --verbose', 'Verbose logging')
+  .option('--reset', 'Reset previous checkpoint')
   .action(async (opts) => {
     const targetDir = await resolveTargetInput(opts.target);
     const pdfPath = await runNightShift({
@@ -527,6 +539,7 @@ program
       maxSlay: Number.parseInt(opts.maxSlay, 10),
       noSlay: !opts.slay,
       verbose: opts.verbose,
+      resetCheckpoint: opts.reset,
     });
     console.log(`\n🎉 Morning Report PDF saved to Downloads: ${pdfPath}\n`);
   });
@@ -540,6 +553,7 @@ program
   .option('-m, --max-slay <n>', 'Maximum mutants to slay per run', '10')
   .option('--no-slay', 'Disable slayer phase (runner only)')
   .option('-v, --verbose', 'Verbose logging')
+  .option('--reset', 'Reset previous checkpoint')
   .action(async (opts) => {
     const targetDir = await resolveTargetInput(opts.target);
     const pdfPath = await runNightShift({
@@ -549,6 +563,7 @@ program
       maxSlay: Number.parseInt(opts.maxSlay, 10),
       noSlay: !opts.slay,
       verbose: opts.verbose,
+      resetCheckpoint: opts.reset,
     });
     console.log(`\n🎉 Morning Report PDF saved to Downloads: ${pdfPath}\n`);
   });

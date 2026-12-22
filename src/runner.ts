@@ -18,7 +18,7 @@ export interface RunResult {
 /**
  * Runs tests (Vitest or Pytest) and returns stdout/stderr and exit code.
  */
-function runTests(targetDir: string, isPython: boolean, timeoutMs: number = 60000): Promise<{ code: number; stdout: string; stderr: string }> {
+export function runVitest(targetDir: string, isPython: boolean, timeoutMs: number = 60000): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((res) => {
     let command = process.execPath;
     let args: string[];
@@ -113,7 +113,7 @@ export async function runMutant(
     }
 
     const isPython = mutant.file.endsWith('.py');
-    const result = await runTests(targetDir, isPython, timeoutMs);
+    const result = await runVitest(targetDir, isPython, timeoutMs);
     const durationMs = Date.now() - startTime;
 
     if (result.code === 0) {

@@ -6,6 +6,7 @@
 import { spawn } from 'child_process';
 import { readFileSync, writeFileSync, existsSync } from 'fs';
 import { resolve } from 'path';
+import { runVitest } from './runner.js';
 import { Mutant, applyMutant } from './mutator.js';
 
 export interface SlayResult {
@@ -19,30 +20,8 @@ export interface SlayResult {
  * Runs test command (Vitest or Pytest).
  */
 async function runTestCommand(targetDir: string, testFile: string, isPython: boolean): Promise<number> {
-  let command = process.execPath;
-  let args: string[];
-
-  if (isPython) {
-    command = 'python';
-    args = ['-m', 'pytest', testFile];
-  } else {
-    const localVitest = resolve(targetDir, 'node_modules/vitest/vitest.mjs');
-    const rootVitest = resolve(process.cwd(), 'node_modules/vitest/vitest.mjs');
-    const vitestPath = existsSync(localVitest) ? localVitest : rootVitest;
-    args = [vitestPath, 'run', testFile];
-  }
-
-  const proc = spawn(command, args, {
-    cwd: targetDir,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, NO_COLOR: '1' },
-    timeout: 60000,
-  });
-
-  return new Promise((resolve) => {
-    proc.on('close', (code) => resolve(code ?? 1));
-    proc.on('error', () => resolve(1));
-  });
+  const res = await runVitest(targetDir, isPython, 60000);
+  return res.code;
 }
 
 /**
