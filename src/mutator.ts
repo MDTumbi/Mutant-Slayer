@@ -428,7 +428,7 @@ function findTargetFiles(dir: string): string[] {
     }
   }
   walk(dir);
-  return files.sort();
+  return files.sort((a, b) => a.localeCompare(b));
 }
 
 /**

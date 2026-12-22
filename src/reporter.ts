@@ -5,6 +5,7 @@
 import { writeFileSync, mkdirSync, existsSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { CheckpointData, MutantState, MutantStatus } from './state.js';
+import { SonarProjectStatus } from './sonar.js';
 
 export interface ReportOptions {
   targetDir: string;
@@ -14,6 +15,7 @@ export interface ReportOptions {
   crashRecoveries: number;
   slayedMutants: Array<{ mutant: MutantState; testAdded: string }>;
   skippedMutants: MutantState[];
+  sonarStatus: SonarProjectStatus;
 }
 
 export interface ReportData {
@@ -52,6 +54,7 @@ export interface ReportData {
     reason: string;
   }>;
   newTestsAdded: number;
+  sonarStatus: SonarProjectStatus;
 }
 
 /**
@@ -109,6 +112,7 @@ export function buildReportData(
       reason: m.testResult?.error || 'No verification',
     })),
     newTestsAdded: options.slayedMutants.length,
+    sonarStatus: options.sonarStatus,
   };
 }
 
@@ -126,7 +130,8 @@ export function generateMarkdownReport(data: ReportData): string {
   md += `**Started:** ${startLocal}  \n`;
   md += `**Completed:** ${endLocal}  \n`;
   md += `**Duration:** ${durationMinutes} minutes  \n`;
-  md += `**Crash Recoveries:** ${data.crashRecoveries}\n\n`;
+  md += `**Crash Recoveries:** ${data.crashRecoveries}  \n`;
+  md += `**SonarQube Cloud Quality Gate:** ${data.sonarStatus.qualityGateStatus} | **Open Issues:** ${data.sonarStatus.openIssues} ([Dashboard](${data.sonarStatus.url}))\n\n`;
 
   md += `## 📊 Mutation Score Summary\n\n`;
   md += `| Metric | Value |\n`;
@@ -377,6 +382,10 @@ export function generateHtmlReport(data: ReportData): string {
       <div class="meta-item">
         <div class="meta-label">Recoveries</div>
         <div class="meta-value">${data.crashRecoveries}</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">SonarQube Cloud</div>
+        <div class="meta-value"><a href="${data.sonarStatus.url}" target="_blank" style="color: #7c3aed; text-decoration: none;">${data.sonarStatus.qualityGateStatus} (${data.sonarStatus.openIssues} issues)</a></div>
       </div>
     </div>
 

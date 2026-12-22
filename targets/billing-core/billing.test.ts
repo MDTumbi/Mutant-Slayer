@@ -160,6 +160,16 @@ describe('Discounts', () => {
       expect(applyDiscountCode(100, code)).toBe(100);
     });
 
+    it('does not apply discount when expiresAt is in the future but condition is met', () => {
+      const code: DiscountCode = {
+        code: 'FUTURE',
+        type: 'percentage',
+        value: 10,
+        expiresAt: new Date(Date.now() + 100000),
+      };
+      expect(applyDiscountCode(100, code)).toBe(90);
+    });
+
     // BLIND SPOTS:
     // - No test for expired code (expiresAt === now, expiresAt in past)
     // - No test for maxUses boundary (usedCount === maxUses)

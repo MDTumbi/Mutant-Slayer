@@ -75,9 +75,9 @@ export function parseRateLimitHeaders(headers: Record<string, string | undefined
   }
 
   return {
-    limit: parseInt(limit, 10),
-    remaining: parseInt(remaining, 10),
-    resetAt: parseInt(reset, 10) * 1000,
+    limit: Number.parseInt(limit, 10),
+    remaining: Number.parseInt(remaining, 10),
+    resetAt: Number.parseInt(reset, 10) * 1000,
   };
 }
 

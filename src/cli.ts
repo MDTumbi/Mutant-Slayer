@@ -21,6 +21,10 @@ import {
 import { runMutant, RunResult, recoverMutatedFiles } from './runner.js';
 import { slayMutant, SlayResult } from './slayer.js';
 import { buildReportData, writeReports, ReportData } from './reporter.js';
+import { fetchSonarStatus } from './sonar.js';
+import * as omegaCore from '@future-agi/omega-core';
+import * as omegaSdk from '@future-agi/omega-sdk';
+import * as omegaMemory from '@future-agi/omega-memory';
 
 interface CliOptions {
   target: string;
@@ -46,14 +50,15 @@ interface RunContext {
 }
 
 /**
- * Logger that writes to both stdout and log file with ISO timestamps.
+ * Logger that writes to both stdout, log file, and runs log file with ISO timestamps.
  */
-function createLogger(logFile: string, verbose: boolean) {
+function createLogger(logFile: string, runLogFile: string, verbose: boolean) {
   const log = (level: string, message: string, ...args: unknown[]) => {
     const timestamp = new Date().toISOString();
     const formatted = `[${timestamp}] [${level}] ${message}`;
     console.log(formatted, ...args);
     appendFileSync(logFile, formatted + '\n', 'utf-8');
+    appendFileSync(runLogFile, formatted + '\n', 'utf-8');
   };
 
   return {
@@ -298,6 +303,11 @@ async function runReporter(context: RunContext): Promise<void> {
 
   logger.info('📊 Reporter: Generating morning report...');
 
+  // Fetch live SonarQube Cloud status
+  logger.info('🔌 Fetching live SonarQube Cloud quality gate & issues for MDTumbi_Mutant-Slayer...');
+  const sonarStatus = await fetchSonarStatus('MDTumbi_Mutant-Slayer');
+  logger.info(`  → SonarQube Quality Gate: ${sonarStatus.qualityGateStatus}, Open Issues: ${sonarStatus.openIssues}`);
+
   const latestCheckpoint = readCheckpoint(targetDir) ?? checkpoint;
   const endTime = new Date();
   const reportData = buildReportData(latestCheckpoint, {
@@ -308,6 +318,7 @@ async function runReporter(context: RunContext): Promise<void> {
     crashRecoveries,
     slayedMutants,
     skippedMutants,
+    sonarStatus,
   });
 
   const { markdown, html } = writeReports(reportData);
@@ -345,10 +356,13 @@ async function runNightShift(options: CliOptions): Promise<void> {
 
   // Setup logging
   const logDir = resolve('logs');
+  const runsDir = resolve('runs');
   if (!existsSync(logDir)) mkdirSync(logDir, { recursive: true });
+  if (!existsSync(runsDir)) mkdirSync(runsDir, { recursive: true });
   const logFile = resolve(logDir, `nightshift-run-${runId}.log`);
+  const runLogFile = resolve(runsDir, `nightshift-run-${runId}.log`);
 
-  const logger = createLogger(logFile, options.verbose);
+  const logger = createLogger(logFile, runLogFile, options.verbose);
   const abortController = new AbortController();
   const handleSignal = () => abortController.abort();
   process.on('SIGINT', handleSignal);
@@ -356,6 +370,7 @@ async function runNightShift(options: CliOptions): Promise<void> {
   const abortSignal = abortController.signal;
 
   logger.info(`🚀 Mutant Slayer Night Shift started (Run ID: ${runId})`);
+  logger.info(`Omega SDK packages loaded: core=${typeof omegaCore}, sdk=${typeof omegaSdk}, memory=${typeof omegaMemory}`);
   logger.info(`Target: ${targetDir}`);
   logger.info(`Options: paceMs=${options.paceMs}, minHours=${options.minHours}, maxSlay=${options.maxSlay}, noSlay=${options.noSlay}`);
 
@@ -472,9 +487,9 @@ program
   .action(async (opts) => {
     await runNightShift({
       target: opts.target,
-      paceMs: parseInt(opts.paceMs, 10),
-      minHours: parseFloat(opts.minHours),
-      maxSlay: parseInt(opts.maxSlay, 10),
+      paceMs: Number.parseInt(opts.paceMs, 10),
+      minHours: Number.parseFloat(opts.minHours),
+      maxSlay: Number.parseInt(opts.maxSlay, 10),
       noSlay: !opts.slay,
       verbose: opts.verbose,
     });
