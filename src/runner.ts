@@ -18,20 +18,47 @@ export interface RunResult {
 /**
  * Runs tests (Vitest or Pytest) and returns stdout/stderr and exit code.
  */
-export function runVitest(targetDir: string, isPython: boolean, timeoutMs: number = 60000): Promise<{ code: number; stdout: string; stderr: string }> {
+export function runVitest(targetDir: string, timeoutMs: number = 60000, testFilePath?: string): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((res) => {
+    const isPython = testFilePath ? testFilePath.endsWith('.py') : false;
     let command = process.execPath;
     let args: string[];
 
     if (isPython) {
       command = 'python';
-      args = ['-m', 'pytest'];
+      args = ['-m', 'pytest', testFilePath!];
     } else {
-      // Check if targetDir has its own node_modules/vitest/vitest.mjs, else root
       const localVitest = resolve(targetDir, 'node_modules/vitest/vitest.mjs');
       const rootVitest = resolve(process.cwd(), 'node_modules/vitest/vitest.mjs');
       const vitestPath = existsSync(localVitest) ? localVitest : rootVitest;
+      const cwd = existsSync(localVitest) ? targetDir : process.cwd();
+
       args = [vitestPath, 'run'];
+      if (testFilePath) {
+        args.push(testFilePath);
+      }
+
+      const proc = spawn(command, args, {
+        cwd,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: { ...process.env, NO_COLOR: '1' },
+        timeout: timeoutMs,
+      }) as import('child_process').ChildProcessWithoutNullStreams;
+
+      let stdout = '';
+      let stderr = '';
+
+      proc.stdout.on('data', (data: Buffer) => { stdout += data.toString(); });
+      proc.stderr.on('data', (data: Buffer) => { stderr += data.toString(); });
+
+      proc.on('close', (code: number | null) => {
+        res({ code: code ?? 1, stdout, stderr });
+      });
+
+      proc.on('error', (err: Error) => {
+        res({ code: 1, stdout, stderr: stderr + err.message });
+      });
+      return;
     }
 
     const proc = spawn(command, args, {
@@ -112,8 +139,8 @@ export async function runMutant(
       await new Promise((r) => setTimeout(r, paceMs));
     }
 
-    const isPython = mutant.file.endsWith('.py');
-    const result = await runVitest(targetDir, isPython, timeoutMs);
+    const testFile = resolve(targetDir, mutant.file.replace(/\.(ts|js|tsx|jsx)$/, '.test.ts'));
+    const result = await runVitest(targetDir, timeoutMs, existsSync(testFile) ? testFile : undefined);
     const durationMs = Date.now() - startTime;
 
     if (result.code === 0) {

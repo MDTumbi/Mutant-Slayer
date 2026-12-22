@@ -239,27 +239,27 @@ export function generateHtmlReport(data: ReportData): string {
       --border: #e5e7eb;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-    body { background: var(--background); color: var(--text); line-height: 1.5; padding: 2rem; }
-    .container { max-width: 960px; margin: 0 auto; background: var(--card-bg); border-radius: 16px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1); overflow: hidden; break-inside: avoid; }
-    .header { background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%); color: #ffffff; padding: 2.5rem; text-align: center; break-inside: avoid; }
-    .header h1 { font-size: 2.25rem; font-weight: 800; margin-bottom: 0.5rem; display: flex; align-items: center; justify-content: center; gap: 0.75rem; }
-    .header p { color: #94a3b8; font-size: 1rem; }
+    body { background: var(--background); color: var(--text); line-height: 1.5; padding: 2rem; font-size: 11px; }
+    .container { max-width: 960px; margin: 0 auto; background: var(--card-bg); border-radius: 16px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1); overflow: hidden; }
+    .header { background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%); color: #ffffff; padding: 2rem; text-align: center; break-inside: avoid; }
+    .header h1 { font-size: 2rem; font-weight: 800; margin-bottom: 0.5rem; display: flex; align-items: center; justify-content: center; gap: 0.75rem; }
+    .header p { color: #94a3b8; font-size: 0.95rem; }
     .meta-bar {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
       gap: 1rem;
-      padding: 1.5rem 2.5rem;
+      padding: 1.25rem 2rem;
       background: #fafafa;
       border-bottom: 1px solid #e5e7eb;
       break-inside: avoid;
     }
     .meta-item { text-align: center; word-break: break-word; }
-    .meta-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: #6b7280; }
-    .meta-value { font-size: 1.1rem; font-weight: 600; color: #1f2937; word-break: break-all; }
-    .content { padding: 2.5rem; }
-    .section { margin-bottom: 2.5rem; break-inside: avoid; }
+    .meta-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: #6b7280; }
+    .meta-value { font-size: 1rem; font-weight: 600; color: #1f2937; word-break: break-all; }
+    .content { padding: 2rem; }
+    .section { margin-bottom: 2rem; }
     .section h2 {
-      font-size: 1.5rem;
+      font-size: 1.35rem;
       color: #1f2937;
       margin-bottom: 1rem;
       padding-bottom: 0.5rem;
@@ -268,35 +268,44 @@ export function generateHtmlReport(data: ReportData): string {
     }
     .score-cards {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      align-items: stretch;
       gap: 1rem;
       break-inside: avoid;
     }
     .score-card {
       background: linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 100%);
       border-radius: 12px;
-      padding: 1.25rem;
+      padding: 1rem;
       text-align: center;
       border: 1px solid #d1d5db;
       break-inside: avoid;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
     }
     .score-card.initial { border-left: 4px solid #ef4444; }
     .score-card.final { border-left: 4px solid #22c55e; }
     .score-card.improvement { border-left: 4px solid #8b5cf6; }
     .score-card.tests { border-left: 4px solid #3b82f6; }
-    .score-value { font-size: 2rem; font-weight: 700; color: #1f2937; }
-    .score-label { font-size: 0.75rem; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; }
-    table { width: 100%; border-collapse: collapse; margin-top: 1rem; break-inside: avoid; }
-    th, td { padding: 0.75rem 1rem; text-align: left; border-bottom: 1px solid #e5e7eb; word-break: break-word; }
+    .score-value { font-size: 1.75rem; font-weight: 700; color: #1f2937; }
+    .score-label { font-size: 0.7rem; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; table-layout: fixed; }
+    tr { break-inside: avoid; }
+    th, td { padding: 0.6rem 0.75rem; text-align: left; border-bottom: 1px solid #e5e7eb; word-break: break-word; font-size: 11px; }
     th { background: #f9fafb; font-weight: 600; color: #374151; }
     tr:hover td { background: #f9fafb; }
+    .col-id { width: 28%; }
+    .col-file { width: 32%; }
+    .col-kind { width: 18%; }
+    .col-details { width: 22%; }
     .status-badge {
       display: inline-flex;
       align-items: center;
       gap: 0.375rem;
-      padding: 0.25rem 0.75rem;
+      padding: 0.2rem 0.5rem;
       border-radius: 9999px;
-      font-size: 0.75rem;
+      font-size: 0.7rem;
       font-weight: 600;
       text-transform: uppercase;
     }
@@ -304,7 +313,7 @@ export function generateHtmlReport(data: ReportData): string {
       background: #fafafa;
       border: 1px solid #e5e7eb;
       border-radius: 8px;
-      padding: 1.25rem;
+      padding: 1rem;
       margin-bottom: 1rem;
       break-inside: avoid;
     }
@@ -312,22 +321,22 @@ export function generateHtmlReport(data: ReportData): string {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 0.75rem;
+      margin-bottom: 0.5rem;
     }
-    .mutant-id { font-family: monospace; font-size: 0.875rem; color: #6b7280; word-break: break-all; }
+    .mutant-id { font-family: monospace; font-size: 0.8rem; color: #6b7280; word-break: break-all; }
     .code-block {
       background: #1f2937;
       color: #e5e7eb;
-      padding: 1rem;
-      border-radius: 8px;
+      padding: 0.75rem;
+      border-radius: 6px;
       overflow-x: auto;
       font-family: 'Monaco', 'Menlo', monospace;
-      font-size: 0.875rem;
-      margin-top: 0.5rem;
+      font-size: 10px;
+      margin-top: 0.35rem;
       white-space: pre-wrap;
       word-break: break-all;
     }
-    .footer { text-align: center; padding: 1.5rem; background: #fafafa; border-top: 1px solid #e5e7eb; color: #6b7280; font-size: 0.875rem; break-inside: avoid; }
+    .footer { text-align: center; padding: 1.25rem; background: #fafafa; border-top: 1px solid #e5e7eb; color: #6b7280; font-size: 0.8rem; break-inside: avoid; }
   </style>
 </head>
 <body>
@@ -340,11 +349,11 @@ export function generateHtmlReport(data: ReportData): string {
     <div class="meta-bar">
       <div class="meta-item">
         <div class="meta-label">Run ID</div>
-        <div class="meta-value" style="font-size: 0.85rem; font-family: monospace;">${data.runId}</div>
+        <div class="meta-value" style="font-size: 0.8rem; font-family: monospace;">${data.runId}</div>
       </div>
       <div class="meta-item">
         <div class="meta-label">Target Directory</div>
-        <div class="meta-value" style="font-size: 0.85rem; font-family: monospace;">${data.targetDir}</div>
+        <div class="meta-value" style="font-size: 0.8rem; font-family: monospace;">${data.targetDir}</div>
       </div>
       <div class="meta-item">
         <div class="meta-label">Duration</div>
@@ -383,7 +392,7 @@ export function generateHtmlReport(data: ReportData): string {
         <h2>📈 Mutant Status Breakdown</h2>
         <table>
           <thead>
-            <tr><th>Status</th><th>Count</th><th>Percentage</th></tr>
+            <tr><th class="col-id">Status</th><th class="col-file">Count</th><th class="col-kind">Percentage</th></tr>
           </thead>
           <tbody>`;
 
@@ -425,9 +434,9 @@ export function generateHtmlReport(data: ReportData): string {
             </span>
             <span class="mutant-id">${m.id}</span>
           </div>
-          <div style="margin-bottom: 0.5rem; word-break: break-all;"><strong>File:</strong> <code>${m.file}:${m.line}</code></div>
-          <div style="margin-bottom: 0.5rem;"><strong>Kind:</strong> <code>${m.kind}</code></div>
-          <div style="margin-bottom: 1rem; word-break: break-all;"><strong>Mutation:</strong> <code>${m.original}</code> → <code>${m.mutated}</code></div>
+          <div style="margin-bottom: 0.35rem; word-break: break-all;"><strong>File:</strong> <code>${m.file}:${m.line}</code></div>
+          <div style="margin-bottom: 0.35rem;"><strong>Kind:</strong> <code>${m.kind}</code></div>
+          <div style="margin-bottom: 0.75rem; word-break: break-all;"><strong>Mutation:</strong> <code>${m.original}</code> → <code>${m.mutated}</code></div>
           <div><strong>Test Added:</strong></div>
           <pre class="code-block">${escapeHtml(m.testAdded)}</pre>
         </div>`;
@@ -443,7 +452,7 @@ export function generateHtmlReport(data: ReportData): string {
         <p style="margin-bottom: 1rem; color: var(--text-muted);">These surviving mutants could not be automatically slayed during this run:</p>
         <table>
           <thead>
-            <tr><th>Mutant ID</th><th>File:Line</th><th>Kind</th><th>Details</th></tr>
+            <tr><th class="col-id">Mutant ID</th><th class="col-file">File:Line</th><th class="col-kind">Kind</th><th class="col-details">Details</th></tr>
           </thead>
           <tbody>`;
 

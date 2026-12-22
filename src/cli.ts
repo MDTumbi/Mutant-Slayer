@@ -7,7 +7,7 @@
 import { program } from 'commander';
 import { resolve, relative, join, dirname } from 'path';
 import { existsSync, mkdirSync, writeFileSync, appendFileSync, readdirSync, readFileSync, rmSync } from 'fs';
-import { execSync, execFileSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { randomUUID } from 'crypto';
 import readline from 'readline/promises';
 import { stdin as input, stdout as output } from 'process';
@@ -293,7 +293,7 @@ export async function runNightShift(rawOpts: {
       const elapsedHrs = ((Date.now() - startTime.getTime()) / 3600000).toFixed(2);
       const remainingMs = minDurationMs - (Date.now() - startTime.getTime());
       const waitMs = Math.min(remainingMs, 5 * 60 * 1000);
-      logger.info(`🌙 Night Shift unattended cycle #${cycle} (${elapsedHrs}h / ${options.minHours}h elapsed). Next verification in ${Math.round(waitMs / 1000)}s...`);
+      logger.info(`🌙 Unattended cycle #${cycle} (${elapsedHrs}h / ${options.minHours}h elapsed). Next verification in ${Math.round(waitMs / 1000)}s...`);
 
       await new Promise<void>((r) => {
         const timer = setTimeout(r, waitMs);
@@ -329,7 +329,7 @@ export async function runNightShift(rawOpts: {
 
   context.checkpoint = readCheckpoint(targetDir) ?? context.checkpoint;
   const { pdfPath } = await runReporter(context);
-  logger.info('🎉 Night Shift complete!');
+  logger.info('🎉 Mutant Slayer complete!');
   return pdfPath;
 }
 
@@ -350,15 +350,16 @@ export async function resolveTargetInput(inputTarget?: string): Promise<string> 
     console.log(`🌐 Cloning public GitHub repository from ${repoUrl} into ${targetPath}...`);
     mkdirSync(resolve('targets'), { recursive: true });
     try {
-      execSync(`git clone --depth 1 ${repoUrl} ${targetPath}`, { stdio: 'inherit' });
+      const gitBin = process.platform === 'win32' && existsSync('C:\\Program Files\\Git\\cmd\\git.exe')
+        ? 'C:\\Program Files\\Git\\cmd\\git.exe'
+        : 'git';
+      execFileSync(gitBin, ['clone', '--depth', '1', repoUrl, targetPath], { stdio: 'inherit' });
       
       console.log(`📦 Installing dependencies (npm install) in ${targetPath}...`);
       try {
         const npmCliPath = resolve(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
         if (existsSync(npmCliPath)) {
           execFileSync(process.execPath, [npmCliPath, 'install'], { cwd: targetPath, stdio: 'inherit' });
-        } else {
-          execSync('npm install', { cwd: targetPath, stdio: 'inherit' });
         }
       } catch (depErr) {
         console.warn(`⚠️ Warning: npm install failed or skipped for cloned repo: ${depErr instanceof Error ? depErr.message : String(depErr)}`);
