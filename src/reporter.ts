@@ -158,7 +158,9 @@ export function buildReportData(
       line: mutant.line,
       testAdded,
     })),
-    skippedMutants: options.skippedMutants.map(m => ({
+    skippedMutants: Array.from(
+      new Map(options.skippedMutants.map(m => [m.id, m])).values()
+    ).map(m => ({
       id: m.id,
       file: formatReportPath(m.file),
       kind: m.kind,
