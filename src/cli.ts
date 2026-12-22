@@ -1,6 +1,7 @@
 /**
  * Mutant Slayer CLI - Orchestrates Scout → Runner → Slayer → Reporter
- * with checkpoint persistence for crash-safe resume.
+ * with checkpoint persistence for crash-safe resume, animated Linux-style
+ * interactive UI, and PDF export to Downloads.
  */
 
 import { program } from 'commander';
@@ -53,7 +54,9 @@ function createLogger(logFile: string, runLogFile: string, verbose: boolean) {
   const log = (level: string, message: string, ...args: unknown[]) => {
     const timestamp = new Date().toISOString();
     const formatted = `[${timestamp}] [${level}] ${message}`;
-    console.log(formatted, ...args);
+    if (verbose) {
+      console.log(formatted, ...args);
+    }
     appendFileSync(logFile, formatted + '\n', 'utf-8');
     appendFileSync(runLogFile, formatted + '\n', 'utf-8');
   };
@@ -182,9 +185,9 @@ async function runSlayer(context: RunContext): Promise<void> {
   }
 }
 
-async function runReporter(context: RunContext): Promise<ReportData> {
+async function runReporter(context: RunContext): Promise<{ reportData: ReportData; pdfPath: string }> {
   const { logger, targetDir, runId, slayedMutants, skippedMutants, startTime, checkpoint } = context;
-  logger.info('📊 Reporter: Generating Morning Report...');
+  logger.info('📊 Reporter: Generating Morning Report & PDF export...');
 
   const sonarStatus = await fetchSonarStatus('MDTumbi_Mutant-Slayer');
 
@@ -199,9 +202,9 @@ async function runReporter(context: RunContext): Promise<ReportData> {
     sonarStatus,
   });
 
-  writeReports(reportData);
-  logger.info(`📝 Reports successfully generated in reports/`);
-  return reportData;
+  const reportsResult = await writeReports(reportData);
+  logger.info(`📝 Reports successfully generated in reports/ and PDF saved to Downloads: ${reportsResult.pdf}`);
+  return { reportData, pdfPath: reportsResult.pdf };
 }
 
 export async function runNightShift(rawOpts: {
@@ -211,7 +214,7 @@ export async function runNightShift(rawOpts: {
   maxSlay?: number;
   noSlay?: boolean;
   verbose?: boolean;
-}): Promise<void> {
+}): Promise<string> {
   const targetDir = resolve(rawOpts.target);
   const options: CliOptions = {
     target: targetDir,
@@ -266,65 +269,61 @@ export async function runNightShift(rawOpts: {
     logger,
   };
 
-  try {
-    const scanResult = await runScout(context);
-    if (!checkpoint) {
-      context.checkpoint = createInitialCheckpoint(targetDir, scanResult.mutants);
-      writeCheckpoint(targetDir, context.checkpoint);
-      logger.info(`💾 Checkpoint created with ${scanResult.mutants.length} mutants`);
-    }
+  const scanResult = await runScout(context);
+  if (!checkpoint) {
+    context.checkpoint = createInitialCheckpoint(targetDir, scanResult.mutants);
+    writeCheckpoint(targetDir, context.checkpoint);
+    logger.info(`💾 Checkpoint created with ${scanResult.mutants.length} mutants`);
+  }
 
-    await runRunner(context);
-    await runSlayer(context);
+  await runRunner(context);
+  await runSlayer(context);
 
-    const minDurationMs = Math.max(0, options.minHours * 3600 * 1000);
-    if (minDurationMs > 0) {
-      let cycle = 1;
-      while (!abortSignal.aborted && Date.now() - startTime.getTime() < minDurationMs) {
-        const elapsedHrs = ((Date.now() - startTime.getTime()) / 3600000).toFixed(2);
-        const remainingMs = minDurationMs - (Date.now() - startTime.getTime());
-        const waitMs = Math.min(remainingMs, 5 * 60 * 1000);
-        logger.info(`🌙 Night Shift unattended cycle #${cycle} (${elapsedHrs}h / ${options.minHours}h elapsed). Next verification in ${Math.round(waitMs / 1000)}s...`);
+  const minDurationMs = Math.max(0, options.minHours * 3600 * 1000);
+  if (minDurationMs > 0) {
+    let cycle = 1;
+    while (!abortSignal.aborted && Date.now() - startTime.getTime() < minDurationMs) {
+      const elapsedHrs = ((Date.now() - startTime.getTime()) / 3600000).toFixed(2);
+      const remainingMs = minDurationMs - (Date.now() - startTime.getTime());
+      const waitMs = Math.min(remainingMs, 5 * 60 * 1000);
+      logger.info(`🌙 Night Shift unattended cycle #${cycle} (${elapsedHrs}h / ${options.minHours}h elapsed). Next verification in ${Math.round(waitMs / 1000)}s...`);
 
-        await new Promise<void>((r) => {
-          const timer = setTimeout(r, waitMs);
-          abortSignal.addEventListener('abort', () => { clearTimeout(timer); r(); }, { once: true });
-        });
-        if (abortSignal.aborted) break;
+      await new Promise<void>((r) => {
+        const timer = setTimeout(r, waitMs);
+        abortSignal.addEventListener('abort', () => { clearTimeout(timer); r(); }, { once: true });
+      });
+      if (abortSignal.aborted) break;
 
-        const rescan = scanForMutants(targetDir);
-        const latest = readCheckpoint(targetDir);
-        if (latest) {
-          let added = 0;
-          for (const m of rescan.mutants) {
-            if (!latest.mutants[m.id]) {
-              latest.mutants[m.id] = {
-                id: m.id, status: 'pending', file: m.file, kind: m.kind,
-                original: m.original, mutated: m.mutated, line: m.line, column: m.column, attempts: 0,
-              };
-              added++;
-            }
-          }
-          if (added > 0) {
-            writeCheckpoint(targetDir, latest);
-            logger.info(`🔍 Re-scan discovered ${added} new mutant(s)`);
-            await runRunner(context);
-          }
-          if (!options.noSlay && getMutantsByStatus(targetDir, 'survived').length > 0) {
-            await runSlayer(context);
+      const rescan = scanForMutants(targetDir);
+      const latest = readCheckpoint(targetDir);
+      if (latest) {
+        let added = 0;
+        for (const m of rescan.mutants) {
+          if (!latest.mutants[m.id]) {
+            latest.mutants[m.id] = {
+              id: m.id, status: 'pending', file: m.file, kind: m.kind,
+              original: m.original, mutated: m.mutated, line: m.line, column: m.column, attempts: 0,
+            };
+            added++;
           }
         }
-        cycle++;
+        if (added > 0) {
+          writeCheckpoint(targetDir, latest);
+          logger.info(`🔍 Re-scan discovered ${added} new mutant(s)`);
+          await runRunner(context);
+        }
+        if (!options.noSlay && getMutantsByStatus(targetDir, 'survived').length > 0) {
+          await runSlayer(context);
+        }
       }
+      cycle++;
     }
-
-    context.checkpoint = readCheckpoint(targetDir) ?? context.checkpoint;
-    await runReporter(context);
-    logger.info('🎉 Night Shift complete!');
-  } catch (error) {
-    logger.error(`💥 Fatal error: ${error instanceof Error ? error.message : String(error)}`);
-    throw error;
   }
+
+  context.checkpoint = readCheckpoint(targetDir) ?? context.checkpoint;
+  const { pdfPath } = await runReporter(context);
+  logger.info('🎉 Night Shift complete!');
+  return pdfPath;
 }
 
 export async function resolveTargetInput(inputTarget?: string): Promise<string> {
@@ -345,6 +344,14 @@ export async function resolveTargetInput(inputTarget?: string): Promise<string> 
     mkdirSync(resolve('targets'), { recursive: true });
     try {
       execSync(`git clone --depth 1 ${repoUrl} ${targetPath}`, { stdio: 'inherit' });
+      
+      console.log(`📦 Installing dependencies (npm install) in ${targetPath}...`);
+      try {
+        execSync('npm install', { cwd: targetPath, stdio: 'inherit' });
+      } catch (depErr) {
+        console.warn(`⚠️ Warning: npm install failed or skipped for cloned repo: ${depErr instanceof Error ? depErr.message : String(depErr)}`);
+      }
+
       return targetPath;
     } catch (err) {
       console.error(`❌ Failed to clone repository: ${err instanceof Error ? err.message : String(err)}`);
@@ -428,113 +435,70 @@ export function printLatestReport() {
   console.log(content);
 }
 
-async function runInteractiveRepl() {
+/**
+ * Plays animated Linux-style startup sequence & interactive guided flow.
+ */
+async function runAnimatedInteractiveFlow() {
+  console.clear();
+  const spinnerChars = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+  
+  // ~2-second animated startup sequence initializing core modules
+  const startTime = Date.now();
+  let step = 0;
+  const initSteps = [
+    'Initializing Mutant Slayer Core...',
+    'Loading Omega State & Checkpoint Engine...',
+    'Configuring Tirion AI Slayer & AST Parser...',
+    'Connecting to SonarQube Cloud Quality Gate...',
+  ];
+
+  while (Date.now() - startTime < 2000) {
+    const spinner = spinnerChars[Math.floor((Date.now() - startTime) / 80) % spinnerChars.length];
+    const currentStepMsg = initSteps[Math.floor(((Date.now() - startTime) / 500)) % initSteps.length] || initSteps[0];
+    process.stdout.write(`\r\x1b[36m${spinner}\x1b[0m \x1b[1m${currentStepMsg}\x1b[0m     `);
+    await new Promise(r => setTimeout(r, 60));
+  }
+  console.clear();
+
+  // Full-width dynamic banner
+  const width = Math.max(60, (process.stdout.columns || 80) - 2);
+  const topBottomRule = '═'.repeat(width);
+
+  console.log(`\x1b[38;5,51m╔${topBottomRule}╗\x1b[0m`);
+  console.log(`\x1b[38;5,51m║\x1b[0m  \x1b[1;38;5,214m🧬⚔️  M U T A N T   S L A Y E R\x1b[0m — Standalone Interactive AGI CLI     \x1b[38;5,51m║\x1b[0m`);
+  console.log(`\x1b[38;5,51m║\x1b[0m  \x1b[38;5,245mDeterministic AST Mutation & Test Hardening Agent (Omega × Sonar)\x1b[0m \x1b[38;5,51m║\x1b[0m`);
+  console.log(`\x1b[38;5,51m╚${topBottomRule}╝\x1b[0m\n`);
+
   const rl = readline.createInterface({ input, output });
-  let currentTarget = 'targets/billing-core';
-
-  console.log(`\n============================================================`);
-  console.log(`🧬⚔️  MUTANT SLAYER - Standalone Interactive CLI & AGI Agent`);
-  console.log(`============================================================`);
-  console.log(`Commands:`);
-  console.log(`  run [target]       - Run mutation testing & slayer pipeline`);
-  console.log(`  scout [target]     - Scan target directory or GitHub URL`);
-  console.log(`  status [target]    - View checkpoint progress & mutation score`);
-  console.log(`  sonar              - Check SonarQube Cloud Quality Gate`);
-  console.log(`  report             - View latest Morning Report`);
-  console.log(`  target <path|url>  - Switch active target`);
-  console.log(`  help               - Show available commands`);
-  console.log(`  exit / quit        - Exit interactive shell\n`);
-
-  printStatus(currentTarget);
 
   try {
-    while (true) {
-      const answer = await rl.question(`mutant-slayer (${relative(process.cwd(), resolve(currentTarget))})> `);
-      const parts = answer.trim().split(/\s+/);
-      const cmd = (parts[0] || '').toLowerCase();
-      const arg = parts[1];
+    // Guided Prompts
+    const targetInput = await rl.question(`\x1b[32m?\x1b[0m \x1b[1mPaste a GitHub repo URL or local folder path\x1b[0m \x1b[2m(Enter for targets/billing-core):\x1b[0m `);
+    const targetDir = await resolveTargetInput(targetInput || 'targets/billing-core');
 
-      if (cmd === 'exit' || cmd === 'quit') {
-        console.log('Goodbye!');
-        break;
-      }
+    const maxSlayInput = await rl.question(`\x1b[32m?\x1b[0m \x1b[1mMax surviving mutants for Tirion to fix with new tests\x1b[0m \x1b[2m[5]:\x1b[0m `);
+    const maxSlay = maxSlayInput.trim() ? Number.parseInt(maxSlayInput, 10) : 5;
 
-      if (cmd === 'help') {
-        console.log(`\nAvailable Commands:`);
-        console.log(`  run [target]       - Start or resume nightshift mutation run`);
-        console.log(`  scout [target]     - Scan target or GitHub repo URL`);
-        console.log(`  status [target]    - Print checkpoint progress`);
-        console.log(`  sonar              - Fetch SonarQube Cloud status`);
-        console.log(`  report             - Show latest Morning Report`);
-        console.log(`  target <path|url>  - Change active target`);
-        console.log(`  clear              - Clear screen`);
-        console.log(`  exit               - Quit shell\n`);
-        continue;
-      }
+    const minHoursInput = await rl.question(`\x1b[32m?\x1b[0m \x1b[1mMinimum unattended run hours (0 = quick, 6+ = unattended)\x1b[0m \x1b[2m[0]:\x1b[0m `);
+    const minHours = minHoursInput.trim() ? Number.parseFloat(minHoursInput) : 0;
 
-      if (cmd === 'clear') {
-        console.clear();
-        continue;
-      }
+    console.log(`\n\x1b[36m🚀 Starting Mutant Slayer execution pipeline against \x1b[1m${targetDir}\x1b[0m...\n`);
 
-      if (cmd === 'target') {
-        if (!arg) {
-          console.log(`Active target: ${currentTarget}`);
-        } else {
-          currentTarget = await resolveTargetInput(arg);
-          console.log(`Switched active target to: ${currentTarget}`);
-          printStatus(currentTarget);
-        }
-        continue;
-      }
+    const pdfPath = await runNightShift({
+      target: targetDir,
+      minHours,
+      maxSlay,
+      paceMs: 500,
+    });
 
-      if (cmd === 'status') {
-        const target = arg ? await resolveTargetInput(arg) : currentTarget;
-        printStatus(target);
-        continue;
-      }
+    // Boxed Success Summary
+    console.log(`\n\x1b[38;5,46m╔═════════════════════════════════════════════════════════════╗\x1b[0m`);
+    console.log(`\x1b[38;5,46m║\x1b[0m  \x1b[1;38;5,46m🎉 MUTANT SLAYER PIPELINE COMPLETED SUCCESSFULLY!\x1b[0m            \x1b[38;5,46m║\x1b[0m`);
+    console.log(`\x1b[38;5,46m╠═════════════════════════════════════════════════════════════╣\x1b[0m`);
+    console.log(`\x1b[38;5,46m║\x1b[0m  Morning Report PDF saved to:                               \x1b[38;5,46m║\x1b[0m`);
+    console.log(`\x1b[38;5,46m║\x1b[0m  \x1b[4m${pdfPath}\x1b[0m                          \x1b[38;5,46m║\x1b[0m`);
+    console.log(`\x1b[38;5,46m╚═════════════════════════════════════════════════════════════╝\x1b[0m\n`);
 
-      if (cmd === 'sonar') {
-        await printSonarStatus();
-        continue;
-      }
-
-      if (cmd === 'report') {
-        printLatestReport();
-        continue;
-      }
-
-      if (cmd === 'scout') {
-        const target = arg ? await resolveTargetInput(arg) : currentTarget;
-        console.log(`Scanning target: ${target}`);
-        const result = scanForMutants(target);
-        console.log(`✨ Found ${result.mutants.length} mutants across ${result.filesScanned} files.`);
-        for (const m of result.mutants.slice(0, 15)) {
-          console.log(`  ${m.id} [${m.kind}] ${m.file}:${m.line} (${m.original} → ${m.mutated})`);
-        }
-        if (result.mutants.length > 15) {
-          console.log(`  ... and ${result.mutants.length - 15} more mutants.`);
-        }
-        continue;
-      }
-
-      if (cmd === 'run') {
-        const target = arg ? await resolveTargetInput(arg) : currentTarget;
-        currentTarget = target;
-        try {
-          await runNightShift({ target, minHours: 0 });
-        } catch (err) {
-          console.error(`Run failed: ${err instanceof Error ? err.message : String(err)}`);
-        }
-        continue;
-      }
-
-      if (cmd === '') {
-        continue;
-      }
-
-      console.log(`Unknown command: '${cmd}'. Type 'help' for available commands.`);
-    }
   } finally {
     rl.close();
   }
@@ -556,7 +520,7 @@ program
   .option('-v, --verbose', 'Verbose logging')
   .action(async (opts) => {
     const targetDir = await resolveTargetInput(opts.target);
-    await runNightShift({
+    const pdfPath = await runNightShift({
       target: targetDir,
       paceMs: Number.parseInt(opts.paceMs, 10),
       minHours: Number.parseFloat(opts.minHours),
@@ -564,6 +528,7 @@ program
       noSlay: !opts.slay,
       verbose: opts.verbose,
     });
+    console.log(`\n🎉 Morning Report PDF saved to Downloads: ${pdfPath}\n`);
   });
 
 program
@@ -577,7 +542,7 @@ program
   .option('-v, --verbose', 'Verbose logging')
   .action(async (opts) => {
     const targetDir = await resolveTargetInput(opts.target);
-    await runNightShift({
+    const pdfPath = await runNightShift({
       target: targetDir,
       paceMs: Number.parseInt(opts.paceMs, 10),
       minHours: Number.parseFloat(opts.minHours),
@@ -585,6 +550,7 @@ program
       noSlay: !opts.slay,
       verbose: opts.verbose,
     });
+    console.log(`\n🎉 Morning Report PDF saved to Downloads: ${pdfPath}\n`);
   });
 
 program
@@ -628,7 +594,7 @@ program
   });
 
 if (process.argv.length <= 2) {
-  runInteractiveRepl().catch(err => {
+  runAnimatedInteractiveFlow().catch(err => {
     console.error('Interactive session error:', err);
     process.exit(1);
   });
