@@ -57,10 +57,38 @@ Copy `.env.example` (if present) or configure your environment variables:
 cp .env.example .env
 ```
 
-### 3. Run the Night Shift Autonomous Loop / CLI
+## ⚡ Setup & CLI Quickstart
+
+### 1. Install Dependencies & Link CLI
 ```bash
-npm run nightshift
+npm install
+npm link
 ```
+
+### 2. Launch Interactive REPL Shell
+Run `mutant-slayer` with no arguments to launch the interactive CLI:
+```bash
+mutant-slayer
+```
+
+### 3. CLI Subcommands
+- **Run Mutation & Slayer Pipeline:**
+  ```bash
+  mutant-slayer run -t targets/billing-core
+  ```
+  *(Can also pass a public GitHub URL, e.g. `mutant-slayer run -t https://github.com/expressjs/express`)*
+- **Check Checkpoint & Mutation Score Status:**
+  ```bash
+  mutant-slayer status -t targets/billing-core
+  ```
+- **Check SonarQube Cloud Quality Gate:**
+  ```bash
+  mutant-slayer sonar
+  ```
+- **Scan Target for Mutants (Scout):**
+  ```bash
+  mutant-slayer scout -t targets/billing-core
+  ```
 
 ### 4. Validate Omega Specification
 ```bash

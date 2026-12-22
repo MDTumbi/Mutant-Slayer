@@ -3,10 +3,14 @@
   "version": "1.0.0",
   "description": "Deterministic AST mutation testing and autonomous test-hardening agent for Omega",
   "main": "dist/index.js",
+  "bin": {
+    "mutant-slayer": "./bin/mutant-slayer.mjs"
+  },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "mutant-slayer": "tsx src/cli.ts",
     "nightshift": "tsx src/cli.ts nightshift",
     "omega:validate": "omega validate --spec omega-agent.json"
   },
