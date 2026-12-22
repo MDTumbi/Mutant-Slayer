@@ -521,53 +521,34 @@ program
   .description('Mutant Slayer - Standalone Deterministic AST Mutation Testing & Autonomous Test-Hardening AGI Agent')
   .version('1.0.0');
 
-program
-  .command('run')
-  .description('Run mutation testing & autonomous slayer pipeline')
-  .option('-t, --target <dir|url>', 'Target directory or GitHub URL', 'targets/billing-core')
-  .option('-p, --pace-ms <ms>', 'Delay between mutant tests (ms)', '1000')
-  .option('-H, --min-hours <n>', 'Minimum hours to run (for unattended)', '6')
-  .option('-m, --max-slay <n>', 'Maximum mutants to slay per run', '10')
-  .option('--no-slay', 'Disable slayer phase (runner only)')
-  .option('-v, --verbose', 'Verbose logging')
-  .option('--reset', 'Reset previous checkpoint')
-  .action(async (opts) => {
-    const targetDir = await resolveTargetInput(opts.target);
-    const pdfPath = await runNightShift({
-      target: targetDir,
-      paceMs: Number.parseInt(opts.paceMs, 10),
-      minHours: Number.parseFloat(opts.minHours),
-      maxSlay: Number.parseInt(opts.maxSlay, 10),
-      noSlay: !opts.slay,
-      verbose: opts.verbose,
-      resetCheckpoint: opts.reset,
+function registerRunCommand(name: string, hidden: boolean) {
+  program
+    .command(name, { hidden })
+    .description(hidden ? 'Alias for run' : 'Run mutation testing & autonomous slayer pipeline')
+    .option('-t, --target <dir|url>', 'Target directory or GitHub URL', 'targets/billing-core')
+    .option('-p, --pace-ms <ms>', 'Delay between mutant tests (ms)', '1000')
+    .option('-H, --min-hours <n>', 'Minimum hours to run (for unattended)', '6')
+    .option('-m, --max-slay <n>', 'Maximum mutants to slay per run', '10')
+    .option('--no-slay', 'Disable slayer phase (runner only)')
+    .option('-v, --verbose', 'Verbose logging')
+    .option('--reset', 'Reset previous checkpoint')
+    .action(async (opts) => {
+      const targetDir = await resolveTargetInput(opts.target);
+      const pdfPath = await runNightShift({
+        target: targetDir,
+        paceMs: Number.parseInt(opts.paceMs, 10),
+        minHours: Number.parseFloat(opts.minHours),
+        maxSlay: Number.parseInt(opts.maxSlay, 10),
+        noSlay: !opts.slay,
+        verbose: opts.verbose,
+        resetCheckpoint: opts.reset,
+      });
+      console.log(`\n🎉 Morning Report PDF saved to Downloads: ${pdfPath}\n`);
     });
-    console.log(`\n🎉 Morning Report PDF saved to Downloads: ${pdfPath}\n`);
-  });
+}
 
-program
-  .command('nightshift', { hidden: true })
-  .description('Alias for run')
-  .option('-t, --target <dir|url>', 'Target directory or GitHub URL', 'targets/billing-core')
-  .option('-p, --pace-ms <ms>', 'Delay between mutant tests (ms)', '1000')
-  .option('-H, --min-hours <n>', 'Minimum hours to run (for unattended)', '6')
-  .option('-m, --max-slay <n>', 'Maximum mutants to slay per run', '10')
-  .option('--no-slay', 'Disable slayer phase (runner only)')
-  .option('-v, --verbose', 'Verbose logging')
-  .option('--reset', 'Reset previous checkpoint')
-  .action(async (opts) => {
-    const targetDir = await resolveTargetInput(opts.target);
-    const pdfPath = await runNightShift({
-      target: targetDir,
-      paceMs: Number.parseInt(opts.paceMs, 10),
-      minHours: Number.parseFloat(opts.minHours),
-      maxSlay: Number.parseInt(opts.maxSlay, 10),
-      noSlay: !opts.slay,
-      verbose: opts.verbose,
-      resetCheckpoint: opts.reset,
-    });
-    console.log(`\n🎉 Morning Report PDF saved to Downloads: ${pdfPath}\n`);
-  });
+registerRunCommand('run', false);
+registerRunCommand('nightshift', true);
 
 program
   .command('status')

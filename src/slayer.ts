@@ -5,7 +5,7 @@
 
 import { spawn } from 'child_process';
 import { readFileSync, writeFileSync, existsSync } from 'fs';
-import { resolve } from 'path';
+import { resolve, relative } from 'path';
 import { runVitest } from './runner.js';
 import { Mutant, applyMutant } from './mutator.js';
 
@@ -82,8 +82,11 @@ function generateSlayPrompt(mutant: Mutant, targetDir: string, testFilePath: str
  * Runs test command (Vitest or Pytest).
  */
 async function runTestCommand(targetDir: string, testFile: string, isPython: boolean): Promise<number> {
-  const testFilePath = resolve(targetDir, testFile);
-  const res = await runVitest(targetDir, 60000, testFilePath);
+  const absTestPath = resolve(targetDir, testFile);
+  const normalizedTestPath = isPython
+    ? absTestPath
+    : relative(process.cwd(), absTestPath).replace(/\\/g, '/');
+  const res = await runVitest(targetDir, 60000, normalizedTestPath);
   return res.code;
 }
 

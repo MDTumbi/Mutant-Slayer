@@ -253,7 +253,7 @@ function scanHtmlFile(filePath: string): Mutant[] {
 function scanCssFile(filePath: string): Mutant[] {
   const source = readFileSync(filePath, 'utf-8');
   const mutants: Mutant[] = [];
-  const cssRegex = /(margin|padding|left|right|top|bottom)\s*:\s*([^;]+);/gi;
+  const cssRegex = /(margin|padding|left|right|top|bottom):[ \t]*([^;\n]{1,60});/gi;
   let match: RegExpExecArray | null;
 
   while ((match = cssRegex.exec(source)) !== null) {

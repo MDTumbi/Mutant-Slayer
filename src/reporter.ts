@@ -54,6 +54,9 @@ export interface ReportData {
     id: string;
     file: string;
     kind: string;
+    original: string;
+    mutated: string;
+    line: number;
     reason: string;
   }>;
   newTestsAdded: number;
@@ -70,6 +73,21 @@ export function formatReportPath(filePath: string): string {
   } catch {
     return filePath;
   }
+}
+
+/**
+ * Shortens a mutant ID for clean compact display.
+ */
+export function shortMutantId(id: string): string {
+  if (!id.startsWith('MUT-')) return id;
+  const parts = id.split('-');
+  if (parts.length >= 3) {
+    const kindAbbr = parts[1] || 'MUT';
+    const hash = parts[parts.length - 1] || '';
+    const sliceLen = Math.min(4, Math.floor(hash.length / 2));
+    return `MUT-${kindAbbr}-${hash.slice(0, sliceLen)}..${hash.slice(-sliceLen)}`;
+  }
+  return id;
 }
 
 /**
@@ -124,7 +142,10 @@ export function buildReportData(
       id: m.id,
       file: formatReportPath(m.file),
       kind: m.kind,
-      reason: m.testResult?.error || 'No verification',
+      original: m.original,
+      mutated: m.mutated,
+      line: m.line,
+      reason: m.testResult?.error || `${m.original} → ${m.mutated}`,
     })),
     newTestsAdded: options.slayedMutants.length,
     sonarStatus: options.sonarStatus,
@@ -170,7 +191,7 @@ export function generateMarkdownReport(data: ReportData): string {
   if (data.slayedMutants.length > 0) {
     md += `## ⚔️ Slayed Mutants (${data.slayedMutants.length})\n\n`;
     for (const m of data.slayedMutants) {
-      md += `### Mutant \`${m.id}\` (${m.kind})\n`;
+      md += `### Mutant \`${shortMutantId(m.id)}\` (${m.kind})\n`;
       md += `- **File:** \`${m.file}:${m.line}\`\n`;
       md += `- **Mutation:** \`${m.original}\` → \`${m.mutated}\`\n`;
       md += `- **Test Added:**\n\`\`ts\n${m.testAdded}\n\`\`\`\n\n`;
@@ -179,10 +200,10 @@ export function generateMarkdownReport(data: ReportData): string {
 
   if (data.skippedMutants.length > 0) {
     md += `## 🧟 Remaining Surviving Mutants (${data.skippedMutants.length})\n\n`;
-    md += `| Mutant | File | Kind | Details |\n`;
-    md += `|--------|------|------|--------|\n`;
+    md += `| Mutant | File:Line | Kind | Mutation Diff |\n`;
+    md += `|--------|-----------|------|---------------|\n`;
     for (const m of data.skippedMutants) {
-      md += `| \`${m.id}\` | \`${m.file}\` | \`${m.kind}\` | ${m.reason} |\n`;
+      md += `| \`${shortMutantId(m.id)}\` | \`${m.file}:${m.line}\` | \`${m.kind}\` | \`${m.original}\` → \`${m.mutated}\` |\n`;
     }
     md += `\n`;
   }
@@ -194,12 +215,28 @@ export function generateMarkdownReport(data: ReportData): string {
 }
 
 /**
- * Generates HTML morning report.
+ * Generates HTML morning report (Publication-Grade Linear / WeMakeDevs Style).
  */
 export function generateHtmlReport(data: ReportData): string {
   const durationMinutes = Math.round(data.durationMs / 60000 * 10) / 10;
   const startLocal = new Date(data.startTime).toLocaleString();
   const endLocal = new Date(data.endTime).toLocaleString();
+
+  const total = data.stats.total || 1;
+  const killedPct = Math.round((data.stats.killed / total) * 100);
+  const slayedPct = Math.round((data.stats.slayed / total) * 100);
+  const survivedPct = Math.max(0, 100 - killedPct - slayedPct);
+
+  const sonarGate = data.sonarStatus.qualityGateStatus.toUpperCase();
+  let sonarBadgeBg = 'rgba(234, 179, 8, 0.15)';
+  let sonarBadgeColor = '#ca8a04';
+  if (sonarGate.includes('OK') || sonarGate.includes('PASS')) {
+    sonarBadgeBg = 'rgba(34, 197, 94, 0.15)';
+    sonarBadgeColor = '#16a34a';
+  } else if (sonarGate.includes('ERR') || sonarGate.includes('FAIL')) {
+    sonarBadgeBg = 'rgba(239, 68, 68, 0.15)';
+    sonarBadgeColor = '#dc2626';
+  }
 
   const statusColors: Record<MutantStatus, string> = {
     killed: '#22c55e',
@@ -226,83 +263,114 @@ export function generateHtmlReport(data: ReportData): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Mutant Slayer Morning Report - ${data.runId}</title>
   <style>
-    @page { size: A4; margin: 14mm; }
+    @page { size: A4; margin: 12mm; }
     :root {
       --primary: #2563eb;
       --success: #22c55e;
       --danger: #ef4444;
       --warning: #eab308;
-      --background: #f3f4f6;
+      --background: #f8fafc;
       --card-bg: #ffffff;
-      --text: #1f2937;
-      --text-muted: #6b7280;
-      --border: #e5e7eb;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-    body { background: var(--background); color: var(--text); line-height: 1.5; padding: 2rem; font-size: 11px; }
-    .container { max-width: 960px; margin: 0 auto; background: var(--card-bg); border-radius: 16px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1); overflow: hidden; }
-    .header { background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%); color: #ffffff; padding: 2rem; text-align: center; break-inside: avoid; }
-    .header h1 { font-size: 2rem; font-weight: 800; margin-bottom: 0.5rem; display: flex; align-items: center; justify-content: center; gap: 0.75rem; }
-    .header p { color: #94a3b8; font-size: 0.95rem; }
+    body { background: var(--background); color: var(--text); line-height: 1.5; padding: 1.5rem; font-size: 11px; }
+    .container { max-width: 960px; margin: 0 auto; background: var(--card-bg); border-radius: 16px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05); overflow: hidden; border: 1px solid var(--border); }
+    .header { background: linear-gradient(135deg, #0f172a 1-%, #1e293b 100%); color: #ffffff; padding: 1.75rem 2rem; text-align: center; break-inside: avoid; border-bottom: 3px solid #3b82f6; }
+    .header h1 { font-size: 1.85rem; font-weight: 800; letter-spacing: -0.025em; margin-bottom: 0.35rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem; white-space: nowrap; }
+    .header p { color: #94a3b8; font-size: 0.9rem; font-weight: 400; }
     .meta-bar {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 1rem;
       padding: 1.25rem 2rem;
-      background: #fafafa;
-      border-bottom: 1px solid #e5e7eb;
+      background: #f1f5f9;
+      border-bottom: 1px solid var(--border);
       break-inside: avoid;
     }
     .meta-item { text-align: center; word-break: break-word; }
-    .meta-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: #6b7280; }
-    .meta-value { font-size: 1rem; font-weight: 600; color: #1f2937; word-break: break-all; }
+    .meta-label { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); font-weight: 600; }
+    .meta-value { font-size: 0.95rem; font-weight: 600; color: var(--text); word-break: break-all; }
     .content { padding: 2rem; }
     .section { margin-bottom: 2rem; }
     .section h2 {
-      font-size: 1.35rem;
-      color: #1f2937;
+      font-size: 1.25rem;
+      color: var(--text);
       margin-bottom: 1rem;
-      padding-bottom: 0.5rem;
-      border-bottom: 2px solid #e5e7eb;
-      break-inside: avoid;
+      padding-bottom: 0.35rem;
+      border-bottom: 2px solid var(--border);
+      break-after: avoid;
+    }
+    .section.surviving-section {
+      page-break-before: always;
+      break-before: page;
     }
     .score-cards {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       align-items: stretch;
-      gap: 1rem;
+      gap: 0.85rem;
       break-inside: avoid;
     }
     .score-card {
-      background: linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 100%);
-      border-radius: 12px;
-      padding: 1rem;
+      background: #ffffff;
+      border-radius: 10px;
+      padding: 1rem 0.5rem;
       text-align: center;
-      border: 1px solid #d1d5db;
+      border: 1px solid var(--border);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.02);
       break-inside: avoid;
       display: flex;
       flex-direction: column;
       justify-content: center;
+      position: relative;
+      overflow: hidden;
     }
-    .score-card.initial { border-left: 4px solid #ef4444; }
-    .score-card.final { border-left: 4px solid #22c55e; }
-    .score-card.improvement { border-left: 4px solid #8b5cf6; }
-    .score-card.tests { border-left: 4px solid #3b82f6; }
-    .score-value { font-size: 1.75rem; font-weight: 700; color: #1f2937; }
-    .score-label { font-size: 0.7rem; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
-    table { width: 100%; border-collapse: collapse; margin-top: 1rem; table-layout: fixed; }
+    .score-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; }
+    .score-card.initial::before { background: var(--danger); }
+    .score-card.final::before { background: var(--success); }
+    .score-card.improvement::before { background: #8b5cf6; }
+    .score-card.tests::before { background: var(--primary); }
+    .score-value { font-size: 1.6rem; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
+    .score-label { font-size: 0.65rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; font-weight: 600; margin-top: 0.2rem; }
+    .progress-bar-container {
+      margin-top: 1.25rem;
+      background: #e2e8f0;
+      height: 10px;
+      border-radius: 9999px;
+      overflow: hidden;
+      display: flex;
+      width: 100%;
+      box-shadow: inset 0 1px 2px rgba(0,0,0,0.06);
+      break-inside: avoid;
+    }
+    .progress-segment { height: 100%; transition: width 0.3s ease; }
+    .progress-legend {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 0.5rem;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      break-inside: avoid;
+    }
+    .legend-item { display: flex; align-items: center; gap: 0.35rem; font-weight: 500; }
+    .legend-dot { width: 8px; height: 8px; border-radius: 50%; }
+    table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; table-layout: fixed; }
+    thead { display: table-header-group; }
     tr { break-inside: avoid; }
-    th, td { padding: 0.6rem 0.75rem; text-align: left; border-bottom: 1px solid #e5e7eb; word-break: break-word; font-size: 11px; }
-    th { background: #f9fafb; font-weight: 600; color: #374151; }
-    tr:hover td { background: #f9fafb; }
-    .col-id { width: 28%; }
-    .col-file { width: 32%; }
-    .col-kind { width: 18%; }
-    .col-details { width: 22%; }
+    th, td { padding: 0.55rem 0.75rem; text-align: left; border-bottom: 1px solid var(--border); word-break: break-word; font-size: 11px; }
+    th { background: #f8fafc; font-weight: 600; color: #475569; text-transform: uppercase; font-size: 0.65rem; letter-spacing: 0.05em; }
+    tr:hover td { background: #f8fafc; }
+    .col-id { width: 22%; }
+    .col-file { width: 34%; }
+    .col-kind { width: 20%; }
+    .col-details { width: 24%; }
     .status-badge {
       display: inline-flex;
       align-items: center;
-      gap: 0.375rem;
+      gap: 0.35rem;
       padding: 0.2rem 0.5rem;
       border-radius: 9999px;
       font-size: 0.7rem;
@@ -310,11 +378,12 @@ export function generateHtmlReport(data: ReportData): string {
       text-transform: uppercase;
     }
     .mutant-card {
-      background: #fafafa;
-      border: 1px solid #e5e7eb;
-      border-radius: 8px;
-      padding: 1rem;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.25rem;
       margin-bottom: 1rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.02);
       break-inside: avoid;
     }
     .mutant-header {
@@ -323,20 +392,29 @@ export function generateHtmlReport(data: ReportData): string {
       align-items: center;
       margin-bottom: 0.5rem;
     }
-    .mutant-id { font-family: monospace; font-size: 0.8rem; color: #6b7280; word-break: break-all; }
+    .mutant-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; font-weight: 600; color: #475569; background: #f1f5f9; padding: 0.15rem 0.4rem; border-radius: 4px; }
     .code-block {
-      background: #1f2937;
-      color: #e5e7eb;
-      padding: 0.75rem;
-      border-radius: 6px;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
       overflow-x: auto;
-      font-family: 'Monaco', 'Menlo', monospace;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 10px;
       margin-top: 0.35rem;
       white-space: pre-wrap;
       word-break: break-all;
     }
-    .footer { text-align: center; padding: 1.25rem; background: #fafafa; border-top: 1px solid #e5e7eb; color: #6b7280; font-size: 0.8rem; break-inside: avoid; }
+    .diff-pill {
+      display: inline-block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      padding: 0.1rem 0.35rem;
+      border-radius: 4px;
+      font-size: 10px;
+    }
+    .footer { text-align: center; padding: 1.25rem; background: #f8fafc; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 0.75rem; break-inside: avoid; }
   </style>
 </head>
 <body>
@@ -349,11 +427,11 @@ export function generateHtmlReport(data: ReportData): string {
     <div class="meta-bar">
       <div class="meta-item">
         <div class="meta-label">Run ID</div>
-        <div class="meta-value" style="font-size: 0.8rem; font-family: monospace;">${data.runId}</div>
+        <div class="meta-value" style="font-size: 0.75rem; font-family: monospace;">${data.runId.slice(0, 13)}..</div>
       </div>
       <div class="meta-item">
         <div class="meta-label">Target Directory</div>
-        <div class="meta-value" style="font-size: 0.8rem; font-family: monospace;">${data.targetDir}</div>
+        <div class="meta-value" style="font-size: 0.75rem; font-family: monospace;">${data.targetDir}</div>
       </div>
       <div class="meta-item">
         <div class="meta-label">Duration</div>
@@ -361,7 +439,11 @@ export function generateHtmlReport(data: ReportData): string {
       </div>
       <div class="meta-item">
         <div class="meta-label">SonarQube Gate</div>
-        <div class="meta-value" style="color: ${data.sonarStatus.qualityGateStatus === 'OK' ? '#22c55e' : '#eab308'};">${data.sonarStatus.qualityGateStatus}</div>
+        <div class="meta-value">
+          <span style="display: inline-block; padding: 0.15rem 0.5rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 700; background: ${sonarBadgeBg}; color: ${sonarBadgeColor};">
+            ${sonarGate}
+          </span>
+        </div>
       </div>
     </div>
 
@@ -385,6 +467,17 @@ export function generateHtmlReport(data: ReportData): string {
             <div class="score-value">${data.newTestsAdded}</div>
             <div class="score-label">New Tests Added</div>
           </div>
+        </div>
+
+        <div class="progress-bar-container">
+          <div class="progress-segment" style="width: ${killedPct}%; background: var(--success);" title="Killed: ${data.stats.killed}"></div>
+          <div class="progress-segment" style="width: ${slayedPct}%; background: var(--primary);" title="Slayed: ${data.stats.slayed}"></div>
+          <div class="progress-segment" style="width: ${survivedPct}%; background: var(--danger);" title="Survived: ${data.stats.survived}"></div>
+        </div>
+        <div class="progress-legend">
+          <div class="legend-item"><div class="legend-dot" style="background: var(--success);"></div> Killed (${data.stats.killed})</div>
+          <div class="legend-item"><div class="legend-dot" style="background: var(--primary);"></div> Slayed by Tirion (${data.stats.slayed})</div>
+          <div class="legend-item"><div class="legend-dot" style="background: var(--danger);"></div> Surviving (${data.stats.survived})</div>
         </div>
       </section>
 
@@ -410,7 +503,7 @@ export function generateHtmlReport(data: ReportData): string {
   }
 
   html += `
-            <tr style="font-weight: 600; background: #f9fafb;">
+            <tr style="font-weight: 600; background: #f8fafc;">
               <td>Total</td>
               <td>${data.stats.total}</td>
               <td>100%</td>
@@ -423,20 +516,21 @@ export function generateHtmlReport(data: ReportData): string {
     html += `
       <section class="section">
         <h2>⚔️ Slayed Mutants (${data.slayedMutants.length})</h2>
-        <p style="margin-bottom: 1rem; color: var(--text-muted);">These mutants survived initially but were successfully killed by newly generated tests:</p>`;
+        <p style="margin-bottom: 1rem; color: var(--text-muted);">These mutants survived initially but were successfully killed by newly generated test assertions:</p>`;
 
     for (const m of data.slayedMutants) {
+      const compactId = shortMutantId(m.id);
       html += `
         <div class="mutant-card">
           <div class="mutant-header">
             <span class="status-badge" style="background: ${statusColors.slayed}20; color: ${statusColors.slayed};">
               ${statusEmojis.slayed} Slayed
             </span>
-            <span class="mutant-id">${m.id}</span>
+            <span class="mutant-id">${compactId}</span>
           </div>
           <div style="margin-bottom: 0.35rem; word-break: break-all;"><strong>File:</strong> <code>${m.file}:${m.line}</code></div>
-          <div style="margin-bottom: 0.35rem;"><strong>Kind:</strong> <code>${m.kind}</code></div>
-          <div style="margin-bottom: 0.75rem; word-break: break-all;"><strong>Mutation:</strong> <code>${m.original}</code> → <code>${m.mutated}</code></div>
+          <div style="margin-bottom: 0.35rem;"><strong>Kind:</strong> <code style="white-space: nowrap; background: #f1f5f9; padding: 0.1rem 0.3rem; border-radius: 4px;">${m.kind}</code></div>
+          <div style="margin-bottom: 0.75rem; word-break: break-all;"><strong>Mutation:</strong> <span class="diff-pill">${escapeHtml(m.original)} → ${escapeHtml(m.mutated)}</span></div>
           <div><strong>Test Added:</strong></div>
           <pre class="code-block">${escapeHtml(m.testAdded)}</pre>
         </div>`;
@@ -447,22 +541,23 @@ export function generateHtmlReport(data: ReportData): string {
 
   if (data.skippedMutants.length > 0) {
     html += `
-      <section class="section">
+      <section class="section surviving-section">
         <h2>🧟 Remaining Surviving Mutants (${data.skippedMutants.length})</h2>
         <p style="margin-bottom: 1rem; color: var(--text-muted);">These surviving mutants could not be automatically slayed during this run:</p>
         <table>
           <thead>
-            <tr><th class="col-id">Mutant ID</th><th class="col-file">File:Line</th><th class="col-kind">Kind</th><th class="col-details">Details</th></tr>
+            <tr><th class="col-id">Mutant ID</th><th class="col-file">File:Line</th><th class="col-kind">Kind</th><th class="col-details">Mutation Diff</th></tr>
           </thead>
           <tbody>`;
 
     for (const m of data.skippedMutants) {
+      const compactId = shortMutantId(m.id);
       html += `
             <tr>
-              <td><code>${m.id}</code></td>
-              <td><code>${m.file}</code></td>
-              <td><code>${m.kind}</code></td>
-              <td style="word-break: break-all;">${escapeHtml(m.reason)}</td>
+              <td><span style="font-family: monospace; font-weight: 600; white-space: nowrap;">${compactId}</span></td>
+              <td><code style="word-break: break-all;">${m.file}:${m.line}</code></td>
+              <td><code style="white-space: nowrap; background: #f1f5f9; padding: 0.1rem 0.3rem; border-radius: 4px;">${m.kind}</code></td>
+              <td><span class="diff-pill">${escapeHtml(m.original)} → ${escapeHtml(m.mutated)}</span></td>
             </tr>`;
     }
 
@@ -579,7 +674,7 @@ export async function exportReportPdf(htmlPath: string, reportData: ReportData):
         doc.fontSize(14).fillColor('#1e1b4b').text(`Slayed Mutants (${reportData.slayedMutants.length})`);
         doc.fontSize(9);
         for (const m of reportData.slayedMutants) {
-          doc.fillColor('#3b82f6').text(`• Mutant ${m.id} (${m.kind}) in ${m.file}:${m.line}`);
+          doc.fillColor('#3b82f6').text(`• Mutant ${shortMutantId(m.id)} (${m.kind}) in ${m.file}:${m.line}`);
           doc.fillColor('#1f2937').text(`  Mutation: ${m.original} -> ${m.mutated}`);
           doc.moveDown(0.5);
         }

@@ -16,53 +16,12 @@ export interface RunResult {
 }
 
 /**
- * Runs tests (Vitest or Pytest) and returns stdout/stderr and exit code.
+ * Shared helper to spawn a test process (Vitest or Pytest).
  */
-export function runVitest(targetDir: string, timeoutMs: number = 60000, testFilePath?: string): Promise<{ code: number; stdout: string; stderr: string }> {
+function spawnTestProcess(command: string, args: string[], cwd: string, timeoutMs: number): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((res) => {
-    const isPython = testFilePath ? testFilePath.endsWith('.py') : false;
-    let command = process.execPath;
-    let args: string[];
-
-    if (isPython) {
-      command = 'python';
-      args = ['-m', 'pytest', testFilePath!];
-    } else {
-      const localVitest = resolve(targetDir, 'node_modules/vitest/vitest.mjs');
-      const rootVitest = resolve(process.cwd(), 'node_modules/vitest/vitest.mjs');
-      const vitestPath = existsSync(localVitest) ? localVitest : rootVitest;
-      const cwd = existsSync(localVitest) ? targetDir : process.cwd();
-
-      args = [vitestPath, 'run'];
-      if (testFilePath) {
-        args.push(testFilePath);
-      }
-
-      const proc = spawn(command, args, {
-        cwd,
-        stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env, NO_COLOR: '1' },
-        timeout: timeoutMs,
-      }) as import('child_process').ChildProcessWithoutNullStreams;
-
-      let stdout = '';
-      let stderr = '';
-
-      proc.stdout.on('data', (data: Buffer) => { stdout += data.toString(); });
-      proc.stderr.on('data', (data: Buffer) => { stderr += data.toString(); });
-
-      proc.on('close', (code: number | null) => {
-        res({ code: code ?? 1, stdout, stderr });
-      });
-
-      proc.on('error', (err: Error) => {
-        res({ code: 1, stdout, stderr: stderr + err.message });
-      });
-      return;
-    }
-
     const proc = spawn(command, args, {
-      cwd: targetDir,
+      cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, NO_COLOR: '1' },
       timeout: timeoutMs,
@@ -82,6 +41,28 @@ export function runVitest(targetDir: string, timeoutMs: number = 60000, testFile
       res({ code: 1, stdout, stderr: stderr + err.message });
     });
   });
+}
+
+/**
+ * Runs tests (Vitest or Pytest) and returns stdout/stderr and exit code.
+ */
+export function runVitest(targetDir: string, timeoutMs: number = 60000, testFilePath?: string): Promise<{ code: number; stdout: string; stderr: string }> {
+  const isPython = testFilePath ? testFilePath.endsWith('.py') : false;
+  if (isPython) {
+    return spawnTestProcess('python', ['-m', 'pytest', testFilePath!], targetDir, timeoutMs);
+  }
+
+  const localVitest = resolve(targetDir, 'node_modules/vitest/vitest.mjs');
+  const rootVitest = resolve(process.cwd(), 'node_modules/vitest/vitest.mjs');
+  const vitestPath = existsSync(localVitest) ? localVitest : rootVitest;
+  const cwd = existsSync(localVitest) ? targetDir : process.cwd();
+
+  const args = [vitestPath, 'run'];
+  if (testFilePath) {
+    args.push(testFilePath);
+  }
+
+  return spawnTestProcess(process.execPath, args, cwd, timeoutMs);
 }
 
 /**
@@ -142,20 +123,13 @@ export async function runMutant(
     const testFile = resolve(targetDir, mutant.file.replace(/\.(ts|js|tsx|jsx)$/, '.test.ts'));
     const result = await runVitest(targetDir, timeoutMs, existsSync(testFile) ? testFile : undefined);
     const durationMs = Date.now() - startTime;
+    const status: MutantStatus = result.code === 0 ? 'survived' : 'killed';
 
-    if (result.code === 0) {
-      return {
-        status: 'survived',
-        durationMs,
-        output: result.stdout + result.stderr,
-      };
-    } else {
-      return {
-        status: 'killed',
-        durationMs,
-        output: result.stdout + result.stderr,
-      };
-    }
+    return {
+      status,
+      durationMs,
+      output: result.stdout + result.stderr,
+    };
   } catch (error) {
     const durationMs = Date.now() - startTime;
     return {
