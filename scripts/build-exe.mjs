@@ -47,16 +47,11 @@ async function main() {
   fs.copyFileSync(process.execPath, targetExePath);
 
   if (process.platform === 'win32') {
-    console.log('Removing code signature on Windows if present...');
-    try {
-      execFileSync('signtool', ['remove', '/s', targetExePath], { stdio: 'ignore' });
-    } catch {
-      // signtool might not be available or file might not be signed
-    }
+    // postject handles signature stripping / injection without needing signtool explicitly
   } else if (process.platform === 'darwin') {
     console.log('Removing code signature on macOS...');
     try {
-      execFileSync('codesign', ['--remove-signature', targetExePath], { stdio: 'ignore' });
+      execFileSync('/usr/bin/codesign', ['--remove-signature', targetExePath], { stdio: 'ignore' });
     } catch {
       // ignore
     }
