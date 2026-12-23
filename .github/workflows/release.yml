@@ -51,13 +51,13 @@ jobs:
           else
             cp dist/mutant-slayer "release-artifact/${{ matrix.asset_name }}"
           fi
-          # Bundle dist/data if present
-          if [ -d "dist/data" ]; then
+          # Bundle dist/data if present (only on ubuntu-latest to avoid matrix race condition/asset collision)
+          if [ "${{ matrix.os }}" = "ubuntu-latest" ] && [ -d "dist/data" ]; then
             cd dist && zip -r ../release-artifact/mutant-slayer-data.zip data && cd ..
           fi
 
       - name: Create Release & Upload Assets
         run: |
-          gh release create "${{ github.ref_name }}" release-artifact/* --title "${{ github.ref_name }}" --generate-notes
+          gh release create "${{ github.ref_name }}" release-artifact/* --title "${{ github.ref_name }}" --generate-notes || gh release upload "${{ github.ref_name }}" release-artifact/* --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
