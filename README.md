@@ -22,7 +22,36 @@ Mutant Slayer is an open-source AST mutation testing and automated test-hardenin
 
 ---
 
-## Quickstart (4 Easy Steps)
+## Download Standalone Binary (No Node.js Required)
+
+You can download a pre-compiled standalone executable for your platform directly from the [GitHub Releases](https://github.com/MDTumbi/Mutant-Slayer/releases/latest) page (or view the [v1.0.2 Release](https://github.com/MDTumbi/Mutant-Slayer/releases/tag/v1.0.2)).
+
+### Available Binaries
+- **Windows (x64):** `mutant-slayer-win-x64.exe`
+- **Linux (x64):** `mutant-slayer-linux-x64`
+- **macOS (Apple Silicon):** `mutant-slayer-macos-arm64`
+- **Optional Font Assets:** `mutant-slayer-data.zip` (extract `data/` next to the binary for `pdfkit` PDF font fallback if Chrome/Edge is unavailable)
+
+### Quick Download & Run Commands
+
+- **Windows (PowerShell):**
+  ```powershell
+  Invoke-WebRequest "https://github.com/MDTumbi/Mutant-Slayer/releases/latest/download/mutant-slayer-win-x64.exe" -OutFile "mutant-slayer.exe"; .\mutant-slayer.exe
+  ```
+
+- **Linux:**
+  ```bash
+  curl -L -o mutant-slayer "https://github.com/MDTumbi/Mutant-Slayer/releases/latest/download/mutant-slayer-linux-x64" && chmod +x mutant-slayer && ./mutant-slayer
+  ```
+
+- **macOS:**
+  ```bash
+  curl -L -o mutant-slayer "https://github.com/MDTumbi/Mutant-Slayer/releases/latest/download/mutant-slayer-macos-arm64" && chmod +x mutant-slayer && ./mutant-slayer
+  ```
+
+---
+
+## Quickstart (From Source)
 
 ### 1. Prerequisites
 - **Node.js** 22+ & npm
