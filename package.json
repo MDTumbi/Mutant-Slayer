@@ -12,7 +12,8 @@
     "test": "vitest run",
     "mutant-slayer": "tsx src/cli.ts",
     "nightshift": "tsx src/cli.ts nightshift",
-    "omega:validate": "omega validate --spec omega-agent.json"
+    "omega:validate": "omega validate --spec omega-agent.json",
+    "build:exe": "node scripts/build-exe.mjs"
   },
   "keywords": [
     "mutation-testing",
@@ -29,10 +30,14 @@
     "@future-agi/omega-core": "^1.9.0",
     "@future-agi/omega-memory": "^1.9.0",
     "@future-agi/omega-sdk": "^1.9.0",
-    "commander": "^15.1.0"
+    "commander": "^15.1.0",
+    "pdfkit": "^0.21.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/pdfkit": "^0.17.7",
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"

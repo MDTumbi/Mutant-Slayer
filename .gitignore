@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist/mutant-slayer*
+dist/sea-*
 .env
 .env.*
 .tirion-home/

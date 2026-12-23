@@ -1,0 +1,64 @@
+name: Release Standalone Executables
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-release:
+    name: Build & Release (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target_name: mutant-slayer-linux-x64
+            asset_name: mutant-slayer-linux-x64
+          - os: windows-latest
+            target_name: mutant-slayer-win-x64.exe
+            asset_name: mutant-slayer-win-x64.exe
+          - os: macos-latest
+            target_name: mutant-slayer-macos-arm64
+            asset_name: mutant-slayer-macos-arm64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Executable
+        run: npm run build:exe
+
+      - name: Prepare Release Asset
+        shell: bash
+        run: |
+          mkdir -p release-artifact
+          # Rename/copy binary to specific asset name
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            cp dist/mutant-slayer.exe "release-artifact/${{ matrix.asset_name }}"
+          else
+            cp dist/mutant-slayer "release-artifact/${{ matrix.asset_name }}"
+          fi
+          # Bundle dist/data if present
+          if [ -d "dist/data" ]; then
+            cd dist && zip -r ../release-artifact/mutant-slayer-data.zip data && cd ..
+          fi
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-artifact/*
+        env:
+            GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
